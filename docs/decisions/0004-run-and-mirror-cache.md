@@ -113,7 +113,8 @@ default), then brings each destination up to date from the cache.
   run can't see.
 - SIGINT and SIGTERM cancel the run. gbu starts no new repo or destination, kills its git
   children, and records the repos that finished; the rest are marked skipped, or failed if they
-  were in flight.
+  were in flight. A run canceled with any step unfinished counts as canceled and fails, even
+  when no single step failed; a cancel that lands after every step finished changes nothing.
 - A source that fails to list its repos fails the run for that source and marks nothing as gone.
   Repos it returned alongside the error are still backed up.
 - A repo that disappears upstream keeps its backup forever, marked "gone upstream" in the state.

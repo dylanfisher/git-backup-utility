@@ -85,7 +85,7 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 		w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
 		w.runAll(ctx, s.Repos, queue)
 	}
-	s.Canceled = ctx.Err() != nil
+	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
 	s.Finished = opts.Clock.Now()
 	return s, nil
 }
@@ -149,6 +149,28 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 		}
 	}
 	return sources, repos, queue
+}
+
+// unfinished reports whether the cancel, cause, cut any step of s short: a step that never
+// started, or one that failed with cause.
+func unfinished(s Summary, cause error) bool {
+	for _, src := range s.Sources {
+		if errors.Is(src.Err, cause) {
+			return true
+		}
+	}
+	for _, r := range s.Repos {
+		if r.Status == StatusSkipped || errors.Is(r.Err, cause) {
+			return true
+		}
+		for _, d := range r.Destinations {
+			// A destination of a failed repo is skipped by design, not by the cancel.
+			if (r.Status == StatusOK && d.Status == StatusSkipped) || errors.Is(d.Err, cause) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // worker backs up queued repos, writing each one's outcome into its own result.

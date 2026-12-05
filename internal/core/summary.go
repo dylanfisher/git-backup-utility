@@ -27,9 +27,10 @@ type Summary struct {
 	Finished time.Time
 	// DryRun is true when nothing was fetched or written.
 	DryRun bool
-	// Canceled is true when the run's context was canceled before the run finished. Repos and
+	// Canceled is true when the run's context was canceled with work left unfinished. Repos and
 	// destinations it never reached are StatusSkipped; those it was working on are
-	// StatusFailed with an error wrapping the context's.
+	// StatusFailed with an error wrapping the context's. A cancel that lands after every step
+	// finished doesn't count. A canceled run fails.
 	Canceled bool
 	// Sources has one entry per source, in the order the run was given them.
 	Sources []SourceResult
@@ -37,8 +38,11 @@ type Summary struct {
 	Repos []RepoResult
 }
 
-// Failed reports whether any source, repo or destination failed.
+// Failed reports whether the run was canceled or any source, repo or destination failed.
 func (s Summary) Failed() bool {
+	if s.Canceled {
+		return true
+	}
 	for _, src := range s.Sources {
 		if src.Err != nil {
 			return true

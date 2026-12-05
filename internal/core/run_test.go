@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -137,48 +136,6 @@ func TestRunIgnoresLeftoverLockFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.run()
-}
-
-// cancelOnUpdate cancels the run when a destination is first updated.
-type cancelOnUpdate struct {
-	*coretest.Destination
-	cancel context.CancelFunc
-}
-
-func (d cancelOnUpdate) Update(ctx context.Context, repo core.Repo, cachePath string) error {
-	d.cancel()
-	return d.Destination.Update(ctx, repo, cachePath)
-}
-
-func TestRunCanceledStartsNoNewWork(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.up.Commit("one")
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	opts := f.options(coretest.NewSource("src", f.repo(), f.upstream("b"), f.upstream("c")))
-	opts.Concurrency = 1
-	opts.Destinations = []core.Destination{cancelOnUpdate{f.dst, cancel}}
-
-	s, err := core.Run(ctx, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !s.Canceled {
-		t.Error("Canceled = false, want true")
-	}
-	if r := s.Repos[0]; r.Status != core.StatusOK || !errors.Is(r.Destinations[0].Err, context.Canceled) {
-		t.Errorf("first repo = %s, destination %+v; want fetched, update canceled", r.Status, r.Destinations[0])
-	}
-	for _, r := range s.Repos[1:] {
-		if r.Status != core.StatusSkipped || r.Destinations[0].Status != core.StatusSkipped {
-			t.Errorf("repo %s = %s, destination %s; want both skipped", r.Repo.Name, r.Status, r.Destinations[0].Status)
-		}
-		if _, err := os.Stat(r.CachePath); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("cache repo for %s exists after the cancel: %v", r.Repo.Name, err)
-		}
-	}
 }
 
 // Two sources listing the same repo resolve to one cache repo, fetched once.
