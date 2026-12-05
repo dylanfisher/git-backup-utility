@@ -1,0 +1,4 @@
+MAILTO=u@example.com
+0 * * * * /home/u/bin/mine
+# gbu: scheduled backup, written by "gbu schedule install"; "gbu schedule remove" deletes it
+7 * * * * PATH='/home/u/bin:/usr/bin:/bin' XDG_STATE_HOME='/home/u/state' '/home/u/it'\''s/gbu' 'run' '--config' '/home/u/100\%/config.json' >>'/home/u/state/gbu/schedule.log' 2>&1

@@ -101,12 +101,12 @@ run lines bash -c '
 '
 run arch      ./scripts/arch
 # Principles 1 and 3 by tool: a literal or block defined in more than one place (dupl, goconst),
-# and exported API nothing reaches from main (deadcode). coretest, clocktest and gittest hold
+# and exported API nothing reaches from main (deadcode). coretest, clocktest, gittest and commandtest hold
 # helpers only tests use. deadcode prints paths relative to the module, so the patterns are
 # anchored there.
 run dupes     tool golangci-lint run --enable-only dupl,goconst ./...
 run surface   bash -c '
-  out=$(go tool -modfile=tools/go.mod deadcode ./... | grep -v -E "^internal/(core/coretest|lib/clock/clocktest|lib/git/gittest)/" || true)
+  out=$(go tool -modfile=tools/go.mod deadcode ./... | grep -v -E "^internal/(core/coretest|lib/clock/clocktest|lib/git/gittest|lib/command/commandtest)/" || true)
   if [ -n "$out" ]; then echo "$out" >&2; echo "unreachable from main: use it or delete it" >&2; exit 1; fi
   echo "nothing unreachable"
 '

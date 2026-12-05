@@ -1,0 +1,9 @@
+[Unit]
+Description=Run gbu on its schedule
+
+[Timer]
+OnCalendar=Sun *-*-* 03:07:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

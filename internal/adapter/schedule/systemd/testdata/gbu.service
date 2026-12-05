@@ -1,0 +1,8 @@
+[Unit]
+Description=gbu: back up git repos
+
+[Service]
+Type=oneshot
+Environment="PATH=/home/u/my bin:/usr/bin:/bin"
+Environment=XDG_STATE_HOME=/home/u/state
+ExecStart="/home/u/my bin/gbu" run --config "/home/u/100%%/$$HOME/\"q\"\\.json"
