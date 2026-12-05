@@ -27,13 +27,12 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     with `--prune`, so a branch deleted upstream leaves `refs/heads/` while its archived copy
     stays. `HEAD` then points at the repo's default branch, or stays as it was when the source
     reported none.
-  - A fetch interrupted while it copies objects, which is nearly all of its time, changes no
-    ref. git writes refs only once every object is in, and may write them one at a time, so an
-    interruption in that last step can leave some refs updated and others not; every one of
-    them points at objects that are present, and the next run finishes the job. A git killed
-    after ignoring SIGTERM ([0007](0007-running-git.md)) can leave a `.lock` file, which fails
-    that repo's later updates at this destination with git's message naming it; gbu doesn't
-    delete it, since it can't tell a stale lock from one a person's git holds.
+  - The fetch runs with `--atomic`, so its ref updates and prunes are one transaction: a fetch
+    that fails, is interrupted, or meets a locked ref changes no ref, and the next run does
+    the whole update again. A git killed after ignoring SIGTERM ([0007](0007-running-git.md))
+    can leave a `.lock` file, which fails that repo's later updates at this destination, with
+    no ref changed and git's message naming the file; gbu doesn't delete it, since it can't
+    tell a stale lock from one a person's git holds.
   - Folders under the root that are symlinks are followed: only a person makes them. On
     Linux an unmounted share usually leaves its empty mount point behind, so point the root at
     a folder inside the share rather than at the mount point itself.
@@ -90,4 +89,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   `packed-refs` object; added the rename rule per kind. Owner: "update based on your
   recommendation and best judgement".
 - 2026-12-05: step 1e. Recorded how `local` lays out, creates and configures its repos, what an
-  interrupted fetch leaves, stale lock files, symlinks and the mount-point caveat.
+  interrupted fetch leaves, stale lock files, symlinks and the mount-point caveat. Fetches are
+  atomic, so an interrupted or lock-blocked update changes no ref.

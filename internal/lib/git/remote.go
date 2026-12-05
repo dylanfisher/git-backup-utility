@@ -14,7 +14,9 @@ var ErrNoHEAD = errors.New("git: remote reports no default branch")
 // Fetch fetches the refspecs from remote, a URL or an absolute path, into the repository at
 // gitDir.
 // Only the refspecs are fetched: no tags are followed and FETCH_HEAD isn't written. With prune,
-// refs under a refspec's destination that the remote no longer has are deleted.
+// refs under a refspec's destination that the remote no longer has are deleted. The ref
+// updates and deletions are one transaction: a fetch that fails or is interrupted, or meets a
+// ref another git has locked, changes no ref.
 func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []string, prune bool) error {
 	if err := checkRemote(remote); err != nil {
 		return err
@@ -22,7 +24,8 @@ func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []st
 	if len(refspecs) == 0 {
 		return errors.New("git: fetch needs at least one refspec")
 	}
-	args := []string{"fetch", "--no-tags", "--no-write-fetch-head"}
+	// --atomic needs git 2.31; the minimum is 2.32.
+	args := []string{"fetch", "--atomic", "--no-tags", "--no-write-fetch-head"}
 	if prune {
 		args = append(args, "--prune")
 	}

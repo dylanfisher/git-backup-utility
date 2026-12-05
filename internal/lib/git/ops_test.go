@@ -3,6 +3,7 @@ package git_test
 import (
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,6 +84,38 @@ func TestFetchStagesRefspecsAndPrunes(t *testing.T) {
 	want = map[string]string{"refs/staged/heads/main": two}
 	if got := listRefs(t, r, cache, "refs/staged/"); !maps.Equal(got, want) {
 		t.Errorf("after the pruning fetch, refs = %v, want %v", got, want)
+	}
+}
+
+// A lock held on one ref, as a git killed mid-write leaves behind, must stop the whole fetch:
+// no other ref moves and nothing is pruned.
+func TestFetchUpdatesRefsAllOrNothing(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	src := gittest.NewRepo(t, r)
+	src.Commit("one")
+	src.Git("branch", "feature")
+	src.Git("branch", "other")
+	cache := newBare(t, r)
+	refspecs := []string{"+refs/heads/*:refs/heads/*"}
+	if err := r.Fetch(t.Context(), cache, src.Dir, refspecs, true); err != nil {
+		t.Fatal(err)
+	}
+	before := listRefs(t, r, cache, "")
+	src.Commit("two")
+	src.Git("branch", "--force", "other", "main")
+	src.Git("branch", "--delete", "--force", "feature")
+	if err := os.WriteFile(filepath.Join(cache, "refs", "heads", "other.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := r.Fetch(t.Context(), cache, src.Dir, refspecs, true)
+
+	if err == nil {
+		t.Fatal("Fetch succeeded with a ref locked, want an error")
+	}
+	if got := listRefs(t, r, cache, ""); !maps.Equal(got, before) {
+		t.Errorf("refs = %v, want them unchanged at %v", got, before)
 	}
 }
 
