@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/config"
@@ -133,10 +134,12 @@ func configFlag(fs *flag.FlagSet) *string {
 	return fs.String("config", "", "the config file (default $XDG_CONFIG_HOME/gbu/config.json, or ~/.config/gbu/config.json)")
 }
 
-// configPath returns the --config value, or the default path when it is empty.
+// configPath returns the --config value, or the default path when it is empty. A relative
+// value is from the working folder, as a shell user expects, and is made absolute so messages
+// name the file wherever they are read, such as in a scheduler's log.
 func configPath(flagValue string, env config.Env) (string, error) {
 	if flagValue != "" {
-		return flagValue, nil
+		return filepath.Abs(flagValue)
 	}
 	return config.FilePath(env)
 }

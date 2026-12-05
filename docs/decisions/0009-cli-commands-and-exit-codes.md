@@ -21,13 +21,20 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
 
 - `init` writes the default config file ([0006](0006-config-and-state.md)) to the config path,
   creating its folder with mode 0700 and the file with 0600. It never overwrites a file: the
-  error names the path and the command exits 1. It prints where it wrote and the next commands
-  to run.
+  error names the path, or says the path is a folder, and the command exits 1. A write that
+  fails partway removes the partial file, so the next `init` isn't refused. It prints where it
+  wrote and the next commands to run.
 - `run` loads the config, prints every config error (`file:line:col: message`, one per line)
   and exits without running when there is any. It starts git, checking its version, and calls
   the run ([0004](0004-run-and-mirror-cache.md)) with the cache in `<data folder>/mirrors` and
   the lock in `<state folder>/run.lock`. `--dry-run` lists what would be backed up and creates
-  no folder, cache, lock or destination repo.
+  no folder, cache, lock or destination repo. It checks the config and the sources' listing
+  only: it reads no repo and no destination, so a source path that doesn't exist or a missing
+  destination root still reports ok, and the advice `init` prints says it lists, not checks.
+- A relative `--config` is taken from the working folder and made absolute, so messages name
+  the file. The home folder is looked up only by the commands that need a path: with `HOME`
+  unset, `version` and the usage still work, and `run` works when `--config` and the `XDG_*`
+  variables name every folder.
 - `version` prints the version set at build time with `-ldflags "-X main.version=…"`.
 
 **Exit codes.**
@@ -42,22 +49,31 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
 The lock gets its own code because "already running" is the one outcome a wrapper often wants
 to treat as success, such as a manual run while the scheduled one is still going.
 
-**Output.** The run summary goes to stdout as plain text, no color, so it reads the same in a
+**Output.** Each stream carries one thing. stdout carries a command's result: the run summary,
+the version, `init`'s report, or the usage when asked for with `-h`. stderr carries everything
+else: the log, errors that stop a command, and the usage after a mistake.
+
+The run summary goes to stdout as plain text, no color, so it reads the same in a
 terminal and in a log: a line per source (how many repos, or its error), a line per repo named
 by its folder `<host>/<owner>/<name>.git` (ok with the refs it changed, failed with its error,
 or skipped), an indented line per archived ref with the commit it kept, a line per destination
 that failed, and a last line that starts with the outcome (`run ok:`, `run failed:` or
 `run canceled:`) followed by the totals. Multi-line errors, such as git's stderr, are indented
-under their line. A repo is never named by its clone URL, which may hold a password.
+under their line. The summary is the full record of a failure. A repo is never named by its
+clone URL, which may hold a password.
 
 Progress and diagnostics go to stderr through `log/slog`'s text handler, at level Info: a line
 per repo fetched and a line per failure, each with a timestamp, which a scheduled run's log
-needs. Errors that stop a command before or instead of the run (config, git, lock) go to stderr
+needs. A log line names a repo by its folder, as the summary does, and a failure by the first
+line of its error only, so git's multi-line stderr stays out of the log and each failure is
+written in full once, in the summary. Errors that stop a command before or instead of the run (config, git, lock) go to stderr
 too, prefixed `gbu:`. There is no `--verbose` or `--quiet` yet: nothing logs below Info, and the
 Info lines are one per repo.
 
 **Signals.** SIGINT and SIGTERM cancel the run's context. The first restores the default
-handling, so a second signal kills gbu at once.
+handling, so a second signal kills gbu at once. After the first, gbu waits for its git
+children: each gets SIGTERM, and one that ignores it is killed 5 seconds later
+([0007](0007-running-git.md)), so a canceled run can take that long to exit.
 
 **git's deadline.** Each git command gets 2 hours. That covers a first clone of a repo of
 several gigabytes over a slow link, and still stops a hung fetch before it blocks the next

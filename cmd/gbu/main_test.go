@@ -39,6 +39,9 @@ func TestUsage(t *testing.T) {
 		{name: "unknown flag", args: []string{"run", "--fast"}, code: cli.ExitUsage, wantInErr: "-fast"},
 		{name: "extra argument", args: []string{"version", "now"}, code: cli.ExitUsage, wantInErr: `"now"`},
 		{name: "run -h", args: []string{"run", "-h"}, code: cli.ExitOK, toStdout: true},
+		{name: "run --help", args: []string{"run", "--help"}, code: cli.ExitOK, toStdout: true},
+		{name: "run extra argument", args: []string{"run", "now"}, code: cli.ExitUsage, wantInErr: `"now"`},
+		{name: "run flag without value", args: []string{"run", "--config"}, code: cli.ExitUsage, wantInErr: "-config"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -94,7 +97,8 @@ func TestInitWritesDefaultFile(t *testing.T) {
 			t.Errorf("unexpected problem in init's file: %v", e)
 		}
 	}
-	if !strings.Contains(res.stdout, "gbu run") {
+	// A dry run reads nothing beyond the config, so the advice doesn't promise it checks more.
+	if !strings.Contains(res.stdout, `"gbu run --dry-run" to list what it would back up`) {
 		t.Errorf("stdout = %q, want what to do next", res.stdout)
 	}
 }
