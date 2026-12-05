@@ -100,6 +100,27 @@ func TestRunSourceFailureFailsTheRunButNotTheOthers(t *testing.T) {
 	}
 }
 
+// Repos a source returns together with an error are backed up, and the source still fails.
+func TestRunBacksUpReposFromAPartlyFailedSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.up.Commit("one")
+	partly := coretest.NewSource("partly", f.repo())
+	partly.FailPartly(errors.New("page 2 failed"))
+
+	s := f.runWith(f.options(partly))
+
+	if s.Sources[0].Err == nil || s.Sources[0].Listed != 1 {
+		t.Errorf("source = %+v, want failed with one repo listed", s.Sources[0])
+	}
+	if len(s.Repos) != 1 || s.Repos[0].Status != core.StatusOK || s.Repos[0].Destinations[0].Status != core.StatusOK {
+		t.Errorf("repos = %+v, want the listed repo backed up", s.Repos)
+	}
+	if !s.Failed() {
+		t.Error("Failed() = false, want true when a source failed")
+	}
+}
+
 func TestRunWhileLockedExits(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
