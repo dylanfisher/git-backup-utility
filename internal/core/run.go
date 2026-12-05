@@ -35,7 +35,8 @@ type RunOptions struct {
 	Concurrency int
 	// Clock dates the archive refs and the summary.
 	Clock clock.Clock
-	// Log receives a line per repo and per failure.
+	// Log receives a line per repo and per failure. A repo is named by its folder,
+	// <host>/<owner>/<name>.git, and a failure by the first line of its error.
 	Log *slog.Logger
 	// DryRun lists the sources and reports what the run would fetch and update, as
 	// StatusPlanned, without taking the lock, touching the network beyond the listing, or
@@ -120,7 +121,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 		listed, err := src.List(ctx)
 		sources[si] = SourceResult{Name: src.Name(), Listed: len(listed), Err: err}
 		if err != nil {
-			o.Log.Error("list repos", "source", src.Name(), "err", err)
+			o.Log.Error("list repos", "source", src.Name(), "err", firstLine(err))
 		}
 		for _, repo := range listed {
 			res := RepoResult{Repo: repo, Sources: []string{src.Name()}, Status: StatusSkipped}
@@ -130,7 +131,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 			rel, err := repo.Path()
 			if err != nil {
 				res.Status, res.Err = StatusFailed, err
-				o.Log.Error("repo", "source", src.Name(), "err", err)
+				o.Log.Error("repo", "source", src.Name(), "err", firstLine(err))
 				repos = append(repos, res)
 				continue
 			}
@@ -149,7 +150,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 				res.Status, res.Err = StatusFailed, fmt.Errorf(
 					"%s from %s clashes with %s from %s, listed first: both back up to one cache folder (letter case aside), so only the first is backed up",
 					rel, withoutUserinfo(repo.CloneURL), first.CachePath, withoutUserinfo(first.Repo.CloneURL))
-				o.Log.Error("repo", "source", src.Name(), "err", res.Err)
+				o.Log.Error("repo", "repo", rel, "source", src.Name(), "err", firstLine(res.Err))
 				repos = append(repos, res)
 				continue
 			}
@@ -220,13 +221,15 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	if ctx.Err() != nil {
 		return
 	}
-	log := w.opts.Log.With("repo", res.CachePath)
+	// Named by its folder, as the summary names it, rather than by the long cache path.
+	rel := strings.TrimPrefix(res.CachePath, filepath.Clean(w.opts.CacheRoot)+string(filepath.Separator))
+	log := w.opts.Log.With("repo", rel)
 	repo, a, err := w.cache.update(ctx, res.Repo, res.CachePath)
 	// A failure after a ref transaction took effect still reports what it changed and archived.
 	res.Repo, res.Archived, res.Changed = repo, a.archived, a.changed
 	if err != nil {
 		res.Status, res.Err = StatusFailed, err
-		log.Error("fetch", "err", err, "changed", a.changed, "archived", len(a.archived))
+		log.Error("fetch", "err", firstLine(err), "changed", a.changed, "archived", len(a.archived))
 		return
 	}
 	res.Status = StatusOK
@@ -238,11 +241,18 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 		dr := &res.Destinations[i]
 		if err := d.Update(ctx, repo, res.CachePath); err != nil {
 			dr.Status, dr.Err = StatusFailed, err
-			log.Error("update destination", "destination", d.Name(), "err", err)
+			log.Error("update destination", "destination", d.Name(), "err", firstLine(err))
 			continue
 		}
 		dr.Status = StatusOK
 	}
+}
+
+// firstLine returns the first line of err's message. A log line stays one line, without git's
+// multi-line stderr; the run summary carries the whole message.
+func firstLine(err error) string {
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	return line
 }
 
 // withoutUserinfo returns a clone URL without its userinfo, which can hold a password, for
