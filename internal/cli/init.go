@@ -13,6 +13,10 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 )
 
+// writeConfig writes the default config file's contents to f. A test replaces it with one that
+// fails partway, which a real disk seldom does on demand.
+var writeConfig = (*os.File).Write
+
 // runInit writes the default config file, from the key table in config, where run will look
 // for it. It never overwrites a file: the user's config would be lost.
 func runInit(_ context.Context, o Options, args []string) int {
@@ -40,7 +44,7 @@ func runInit(_ context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, fmt.Errorf("create the config file: %w", err))
 	}
-	_, werr := f.Write(config.DefaultFile())
+	_, werr := writeConfig(f, config.DefaultFile())
 	if err := errors.Join(werr, f.Close()); err != nil {
 		// A partial file would make the next init refuse to run.
 		return fail(o.Stderr, errors.Join(fmt.Errorf("write %s: %w", path, err), os.Remove(path)))

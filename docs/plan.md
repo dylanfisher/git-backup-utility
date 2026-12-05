@@ -124,7 +124,6 @@ first two are fixed before the phase 2 owner check runs a real backup:
   in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
   what it overwrites. The destination archives the live refs a fetch would move or delete, or
   refuses to. Needs an amendment to 0004.
-- **Removing a half-written `gbu init` file has no test** (already in the log).
 
 - [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
