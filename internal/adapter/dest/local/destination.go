@@ -17,14 +17,15 @@ import (
 
 var _ core.Destination = (*Destination)(nil)
 
-// refspecs name every namespace a destination carries, and only those: never the cache's
-// staging refs under core.RefsIncoming. "+" because a branch rewritten upstream moves here too;
-// its old commit stays reachable from the archive ref the cache made for it.
-var refspecs = []string{
-	"+refs/heads/*:refs/heads/*",
-	"+refs/tags/*:refs/tags/*",
-	"+" + core.RefsArchive + "*:" + core.RefsArchive + "*",
-}
+// liveRefspecs are the namespaces that follow the cache, forced and pruned: a branch rewritten
+// or deleted upstream moves or goes here too, and its old commit stays reachable from the
+// archive ref the cache made for it. Nothing under core.RefsIncoming or core.RefsArchive
+// matches them.
+var liveRefspecs = []string{"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"}
+
+// archiveRefspec copies archive refs without "+" and is fetched without prune: an archive ref
+// is only ever added, so one the cache has lost, as a rebuilt cache has, stays here.
+const archiveRefspec = core.RefsArchive + "*:" + core.RefsArchive + "*"
 
 // initOptions are the settings of each destination repo (record 0005). The files ref format
 // lets any git since 2.32 read a copy restored elsewhere. gc.auto=0 stops git from repacking a
@@ -56,9 +57,11 @@ func (d *Destination) Name() string { return d.name }
 // Update brings <root>/<repo.Path()> up to date with the cache repo at cachePath. It creates
 // the repo and the folders between it and the root on first use, but never the root: a
 // missing root is an error, so an unmounted share isn't replaced by a folder on the local
-// disk. The fetch carries branches, tags and archive refs, and prunes branches and tags the
-// cache no longer has. HEAD then points at repo.DefaultBranch, or stays as it was when that is
-// empty.
+// disk. It first adds the cache's new archive refs, and fails if the cache holds a different
+// commit under the name of an archive ref this copy has, since an archive ref never changes.
+// Then it brings branches and tags in line with the cache, pruning those the cache no longer
+// has; archive refs first, so a moved branch never arrives without its archive. HEAD then
+// points at repo.DefaultBranch, or stays as it was when that is empty.
 func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath string) error {
 	rel, err := repo.Path()
 	if err != nil {
@@ -83,13 +86,45 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, rel, dir, cach
 	if err := d.git.Init(ctx, dir, initOptions); err != nil {
 		return err
 	}
-	if err := d.git.Fetch(ctx, dir, cachePath, refspecs, true); err != nil {
+	if err := d.addArchives(ctx, dir, cachePath); err != nil {
+		return err
+	}
+	if err := d.git.Fetch(ctx, dir, cachePath, liveRefspecs, true); err != nil {
 		return err
 	}
 	if repo.DefaultBranch == "" {
 		return nil
 	}
 	return d.git.SetHEAD(ctx, dir, "refs/heads/"+repo.DefaultBranch)
+}
+
+// addArchives fetches the cache's archive refs that the repo at dir lacks. It compares the two
+// lists first because git, without "+", still moves a ref forward to a descendant commit, and
+// an archive ref must not move at all.
+func (d *Destination) addArchives(ctx context.Context, dir, cachePath string) error {
+	have, err := d.git.ListRefs(ctx, dir, core.RefsArchive)
+	if err != nil {
+		return err
+	}
+	want, err := d.git.ListRefs(ctx, cachePath, core.RefsArchive)
+	if err != nil {
+		return err
+	}
+	missing := false
+	for ref, oid := range want {
+		old, ok := have[ref]
+		switch {
+		case !ok:
+			missing = true
+		case old != oid:
+			return fmt.Errorf("archive ref %s is %s in the cache but %s here; gbu never rewrites "+
+				"an archive ref", ref, oid, old)
+		}
+	}
+	if !missing {
+		return nil
+	}
+	return d.git.Fetch(ctx, dir, cachePath, []string{archiveRefspec}, false)
 }
 
 // checkRoot fails unless the root is an existing folder. Stat follows a symlink, so a root

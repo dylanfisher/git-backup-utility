@@ -23,16 +23,27 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`, so
     git never repacks a copy on a slow share in the middle of a run, and
     `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose objects.
-  - The fetch uses forced refspecs for `refs/heads/*`, `refs/tags/*` and `refs/gbu/archive/*`,
-    with `--prune`, so a branch deleted upstream leaves `refs/heads/` while its archived copy
-    stays. `HEAD` then points at the repo's default branch, or stays as it was when the source
-    reported none.
-  - The fetch runs with `--atomic`, so its ref updates and prunes are one transaction: a fetch
+  - An update runs two fetches. The first adds the cache's new `refs/gbu/archive/*` refs,
+    without `+` and without `--prune`. Archive refs are only ever added at a destination, so
+    when the cache is lost and rebuilt (a new machine, a deleted data folder) and starts with
+    none, the first run doesn't delete the history the destination holds; only a retention
+    policy (plan step 5d) will delete them, explicitly. An existing archive ref never changes:
+    gbu compares the two lists first, because git moves a ref forward to a descendant commit
+    even without `+`, and when the cache holds a different commit under a name the
+    destination has, the update fails for that repo and changes nothing.
+  - The second fetch uses forced refspecs for `refs/heads/*` and `refs/tags/*` with
+    `--prune`, so a branch deleted upstream leaves `refs/heads/` while its archived copy stays.
+    Archives go first so that an update stopped between the two never leaves a moved branch
+    without its archive. `HEAD` then points at the repo's default branch, or stays as it was
+    when the source reported none.
+  - Each fetch runs with `--atomic`, so its ref updates and prunes are one transaction: a fetch
     that fails, is interrupted, or meets a locked ref changes no ref, and the next run does
     the whole update again. A git killed after ignoring SIGTERM ([0007](0007-running-git.md))
     can leave a `.lock` file, which fails that repo's later updates at this destination, with
     no ref changed and git's message naming the file; gbu doesn't delete it, since it can't
     tell a stale lock from one a person's git holds.
+  - A default branch the cache doesn't have still becomes `HEAD`. `HEAD` then names a missing
+    branch until it arrives, and `git clone` of the copy warns and checks nothing out.
   - Folders under the root that are symlinks are followed: only a person makes them. On
     Linux an unmounted share usually leaves its empty mount point behind, so point the root at
     a folder inside the share rather than at the mount point itself.
@@ -52,7 +63,10 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
 namespace `refs/gbu/incoming/*` ([0004](0004-run-and-mirror-cache.md)). `local` and `git` name
 those namespaces in explicit refspecs. `refs/pull/*`, when the config fetches it, goes to `local`
 and `s3`; hosts such as GitHub and Gitea refuse pushes to it, so the `git` kind leaves it out.
-`local` and `s3` also get the cache's `HEAD`.
+`local` and `s3` also get the cache's `HEAD`. Archive refs are only ever added at a destination:
+one the cache no longer has stays, and one the cache holds at a different commit fails that
+repo's update rather than being overwritten. Deleting them is the job of a retention policy
+(plan step 5d).
 
 **Renames.** When a repo is renamed upstream, each destination ends with one copy under the new
 name. `local` moves the folder. `s3` copies the objects to the new prefix server-side, refs last,
@@ -91,3 +105,6 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: step 1e. Recorded how `local` lays out, creates and configures its repos, what an
   interrupted fetch leaves, stale lock files, symlinks and the mount-point caveat. Fetches are
   atomic, so an interrupted or lock-blocked update changes no ref.
+- 2026-12-05: step 1e review. `local` adds archive refs in a fetch of their own, first, never
+  pruning or rewriting them, so a rebuilt cache can't delete the destination's history. A
+  default branch the cache lacks still becomes `HEAD`.
