@@ -1,0 +1,104 @@
+package cli
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dylanfisher/git-backup-utility/internal/core"
+)
+
+var t0 = time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+
+func repo(name string) core.Repo {
+	return core.Repo{Host: "github.com", Owner: "me", Name: name, CloneURL: "https://me:secret@github.com/me/" + name}
+}
+
+func TestSummaryOfAFailedRun(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started:  t0,
+		Finished: t0.Add(1234 * time.Millisecond),
+		Sources: []core.SourceResult{
+			{Name: "mine", Listed: 3},
+			{Name: "gh", Listed: 0, Err: errors.New("list: 503")},
+		},
+		Repos: []core.RepoResult{
+			{
+				Repo: repo("a"), Status: core.StatusOK, Changed: 1,
+				Archived: []core.ArchivedRef{{
+					Ref: "refs/heads/main", Object: "abc", Archive: "refs/gbu/archive/20261205T090000Z/refs/heads/main",
+				}},
+				Destinations: []core.DestResult{
+					{Name: "disk", Status: core.StatusOK},
+					{Name: "nas", Status: core.StatusFailed, Err: errors.New("git fetch: exit status 1\nfatal: one\nfatal: two")},
+				},
+			},
+			{
+				Repo: repo("b"), Status: core.StatusFailed, Err: errors.New("git fetch: exit status 128"),
+				Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}, {Name: "nas", Status: core.StatusSkipped}},
+			},
+			{Repo: core.Repo{Host: "h", Owner: "o/x", Name: "c"}, Status: core.StatusFailed, Err: errors.New("bad path")},
+		},
+	}
+
+	want := `gbu run started 2026-12-05T09:00:00Z
+source mine: 3 repos
+source gh: failed after 0 repos: list: 503
+github.com/me/a.git: ok, 1 ref changed
+  archived refs/heads/main at abc as refs/gbu/archive/20261205T090000Z/refs/heads/main
+  destination nas: failed: git fetch: exit status 1
+    fatal: one
+    fatal: two
+github.com/me/b.git: failed: git fetch: exit status 128
+"h/o/x/c": failed: bad path
+run failed: 3 repos, 1 ok, 2 failed, 1 destination update failed, 1 source failed to list, 1 ref archived, in 1.2s
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestSummaryOfACanceledRun(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started: t0, Finished: t0, Canceled: true,
+		Sources: []core.SourceResult{{Name: "mine", Listed: 2}},
+		Repos: []core.RepoResult{
+			{Repo: repo("a"), Status: core.StatusOK, Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}}},
+			{Repo: repo("b"), Status: core.StatusSkipped, Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}}},
+		},
+	}
+
+	want := `gbu run started 2026-12-05T09:00:00Z
+source mine: 2 repos
+github.com/me/a.git: ok, 0 refs changed
+  destination disk: skipped, the run was canceled first
+github.com/me/b.git: skipped, the run was canceled first
+run canceled: 2 repos, 1 ok, 1 skipped, 0 refs archived, in 0s
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestSummaryOfADryRun(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started: t0, Finished: t0, DryRun: true,
+		Sources: []core.SourceResult{{Name: "mine", Listed: 1}},
+		Repos: []core.RepoResult{{
+			Repo: repo("a"), Status: core.StatusPlanned,
+			Destinations: []core.DestResult{{Name: "disk", Status: core.StatusPlanned}, {Name: "nas", Status: core.StatusPlanned}},
+		}},
+	}
+
+	want := `gbu dry run started 2026-12-05T09:00:00Z
+source mine: 1 repo
+would back up github.com/me/a.git to disk, nas
+dry run ok: 1 of 1 repo would be backed up; nothing was written
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}

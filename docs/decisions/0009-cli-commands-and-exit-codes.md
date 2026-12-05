@@ -1,0 +1,101 @@
+# 0009. The CLI: three commands, four exit codes, the summary on stdout and the log on stderr
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+
+## Context
+
+Phase 1 ends with a `gbu` that a person runs in a terminal and a scheduler runs unattended
+([0002](0002-cli-run-by-os-scheduler.md)). Its output goes to a terminal or to a log file that
+launchd or systemd keeps, and a wrapper script or a scheduler may act on its exit code. Each run
+needs a per-operation deadline for git ([0007](0007-running-git.md)), and the cache and state
+folders hold private repos' contents and names. The CLI parses with `flag`
+([0001](0001-go-stdlib-cli.md)).
+
+## Decision
+
+**Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]` and
+`gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
+`-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
+
+- `init` writes the default config file ([0006](0006-config-and-state.md)) to the config path,
+  creating its folder with mode 0700 and the file with 0600. It never overwrites a file: the
+  error names the path and the command exits 1. It prints where it wrote and the next commands
+  to run.
+- `run` loads the config, prints every config error (`file:line:col: message`, one per line)
+  and exits without running when there is any. It starts git, checking its version, and calls
+  the run ([0004](0004-run-and-mirror-cache.md)) with the cache in `<data folder>/mirrors` and
+  the lock in `<state folder>/run.lock`. `--dry-run` lists what would be backed up and creates
+  no folder, cache, lock or destination repo.
+- `version` prints the version set at build time with `-ldflags "-X main.version=…"`.
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything the command was asked to do was done. |
+| 1 | Failed: a source, repo or destination failed, the run was canceled, the config has errors, git is missing or too old, or a folder couldn't be created. |
+| 2 | Usage: an unknown command or flag, or an extra argument. |
+| 3 | Another gbu run holds the lock; this one backed up nothing. |
+
+The lock gets its own code because "already running" is the one outcome a wrapper often wants
+to treat as success, such as a manual run while the scheduled one is still going.
+
+**Output.** The run summary goes to stdout as plain text, no color, so it reads the same in a
+terminal and in a log: a line per source (how many repos, or its error), a line per repo named
+by its folder `<host>/<owner>/<name>.git` (ok with the refs it changed, failed with its error,
+or skipped), an indented line per archived ref with the commit it kept, a line per destination
+that failed, and a last line that starts with the outcome (`run ok:`, `run failed:` or
+`run canceled:`) followed by the totals. Multi-line errors, such as git's stderr, are indented
+under their line. A repo is never named by its clone URL, which may hold a password.
+
+Progress and diagnostics go to stderr through `log/slog`'s text handler, at level Info: a line
+per repo fetched and a line per failure, each with a timestamp, which a scheduled run's log
+needs. Errors that stop a command before or instead of the run (config, git, lock) go to stderr
+too, prefixed `gbu:`. There is no `--verbose` or `--quiet` yet: nothing logs below Info, and the
+Info lines are one per repo.
+
+**Signals.** SIGINT and SIGTERM cancel the run's context. The first restores the default
+handling, so a second signal kills gbu at once.
+
+**git's deadline.** Each git command gets 2 hours. That covers a first clone of a repo of
+several gigabytes over a slow link, and still stops a hung fetch before it blocks the next
+daily run. It is a constant, not a config key, until someone needs another value.
+
+**Folders.** Before a run, gbu creates the data folder, the cache folder inside it, and the
+state folder with mode 0700: the cache holds the contents of private repos. A folder that
+already exists keeps its mode, since the user may have chosen it.
+
+**Wiring.** `cmd/gbu` holds `main` and the switch from each config settings type to its adapter,
+which it hands to `internal/cli` as a function; everything else, including starting git, is in
+`cli`. A settings type with no adapter panics: it is a kind added to config without its
+backend.
+
+## Alternatives considered
+
+- **A code for config errors** (sysexits' 78) — rejected: a broken config and a failed backup
+  need the same response, a person reading the output, and both leave nothing backed up this
+  run.
+- **A code for a canceled run** (130, as restic and shells use for SIGINT) — rejected for now:
+  a canceled run failed to back up everything, and the summary says it was canceled.
+- **restic's and borg's finer codes** (repository missing, wrong password, partial backup) —
+  not needed yet: gbu has no password, and a partial run is a failed run
+  ([0004](0004-run-and-mirror-cache.md)).
+- **The summary on stderr with the log** — rejected: stdout carries the result, so
+  `gbu run > last-run.txt` keeps only the summary.
+- **JSON output** — deferred: nothing reads it yet; a `--json` flag can come with a consumer.
+- **A config key for git's deadline** — deferred: one more key to document for a value nobody
+  has asked to change.
+- **No deadline** — rejected: a fetch stuck on a dead connection would block every later
+  scheduled run behind the lock.
+- **Chmod existing folders to 0700** — rejected: it would undo a mode the user set on purpose.
+- **The adapter switch in `cli`** — rejected: map.md gives `cmd/gbu` the job of building
+  adapters, and keeping it there lets a test hand `cli` other sources.
+
+## Consequences
+
+A wrapper script can tell success, failure, a bad command line and "already running" apart. A
+repo larger than about two hours of download fails its first fetch on every run until the
+deadline becomes configurable. Adding a source or destination kind means a case in `cmd/gbu`'s
+switch; a missing one panics on the first run that uses it, which a test of the kind catches.
