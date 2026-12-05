@@ -1,9 +1,67 @@
 package command
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
+
+func TestQuoteCutsOnARuneBoundary(t *testing.T) {
+	t.Parallel()
+	// é is two bytes, and the cap falls between them.
+	got := quote(strings.Repeat("x", maxStderr-1) + "é and more")
+
+	if want := ": " + strings.Repeat("x", maxStderr-1) + "…"; got != want || !utf8.ValidString(got) {
+		t.Errorf("quote = %q, want %q", got, want)
+	}
+}
+
+func TestNewHasTheDefaultTimeout(t *testing.T) {
+	t.Parallel()
+	if got := New("true").timeout; got != time.Minute {
+		t.Errorf("timeout = %v, want 1m", got)
+	}
+}
+
+func TestHungCommandTimesOutAndLeavesNoChild(t *testing.T) {
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	// The shell starts a child that would print the secret late, then waits for it.
+	src := New(`(sleep 30; echo tok) & echo $! > ` + pidFile + `; wait`)
+	src.timeout = 50 * time.Millisecond
+
+	start := time.Now()
+	_, err := src.Read(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "timed out after 50ms") {
+		t.Errorf("Read error = %v, want timed out after 50ms", err)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("Read took %v after a 50ms timeout", took)
+	}
+	b, rerr := os.ReadFile(pidFile)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	pid, perr := strconv.Atoi(strings.TrimSpace(string(b)))
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	// The kill is sent before Read returns; the poll only waits for the OS to reap the child.
+	deadline := time.Now().Add(2 * time.Second)
+	for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		if time.Now().After(deadline) {
+			t.Fatalf("child %d still runs after the timeout (cleanup kill: %v)", pid, syscall.Kill(pid, syscall.SIGKILL))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 func TestReadsStdout(t *testing.T) {
 	t.Parallel()
