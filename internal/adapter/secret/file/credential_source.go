@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 )
@@ -22,9 +23,11 @@ func New(path string) *CredentialSource { return &CredentialSource{path: path} }
 // Read returns the file's contents. A file that group or others can read is refused before
 // it is read: a secret others can already see should be replaced, not used. The mode is
 // checked on the opened file, so a file swapped in between the check and the read can't slip
-// past it.
+// past it. A symlink is followed, and its target's mode is the one checked.
 func (s *CredentialSource) Read(context.Context) (core.Secret, error) {
-	f, err := os.Open(s.path)
+	// O_NONBLOCK, because opening a FIFO waits for a writer that may never come; the check
+	// below then refuses it.
+	f, err := os.OpenFile(s.path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return core.Secret{}, err
 	}
