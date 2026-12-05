@@ -2,6 +2,7 @@ package list
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -21,9 +22,23 @@ const (
 	gitExt   = ".git"
 )
 
-// escaper percent-encodes what can't stand in one directory name, and "%" itself so the
-// encoding can't be confused with a segment that already held "%2F".
-var escaper = strings.NewReplacer("%", "%25", "/", "%2F", `\`, "%5C", "\x00", "%00")
+// escape percent-encodes the bytes of s that can't stand, or shouldn't, in one folder name:
+// "/", "\", control characters (below 0x20, and 0x7f), a leading or trailing space and a
+// trailing dot, which Windows and SMB shares drop from a name. "%" is encoded too, so the
+// result never matches the encoding of a different s.
+func escape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		edge := c == ' ' && (i == 0 || i == len(s)-1) || c == '.' && i == len(s)-1
+		if c == '%' || c == '/' || c == '\\' || c < 0x20 || c == 0x7f || edge {
+			fmt.Fprintf(&b, "%%%02X", c)
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
 
 // repoFor names entry as <host>/<owner>/<name> (record 0004). The entry is a URL with a
 // scheme, a scp-style host:path, or an absolute local path.
@@ -52,15 +67,19 @@ func repoFor(entry string) (core.Repo, error) {
 	if name == "" {
 		return core.Repo{}, errors.New("has no repo name in its path")
 	}
+	// Checked before escaping, which would turn ".." into ".%2E".
+	if name == "." || name == ".." {
+		return core.Repo{}, errors.New(`has a repo name of "." or ".."`)
+	}
 	owner := noOwner
 	if len(segs) > 1 {
 		parts := make([]string, len(segs)-1)
 		for i, s := range segs[:len(segs)-1] {
-			parts[i] = escaper.Replace(s)
+			parts[i] = escape(s)
 		}
 		owner = strings.Join(parts, ownerSep)
 	}
-	return core.Repo{Host: host, Owner: owner, Name: escaper.Replace(name), CloneURL: entry}, nil
+	return core.Repo{Host: host, Owner: owner, Name: escape(name), CloneURL: entry}, nil
 }
 
 // split returns entry's host, lowercased, and its path segments. A URL's segments are

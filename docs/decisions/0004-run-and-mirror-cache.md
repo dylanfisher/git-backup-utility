@@ -31,8 +31,12 @@ GitHub's `refs/pull/*` is left out unless the config asks for it.
   `..` segment is an error. A query or fragment is ignored.
 - The name is the last segment without one `.git` suffix. The owner is the segments before it,
   joined with `%2F`, as GitLab's API writes a nested group; with none, the owner is `_`.
-- `%`, `\` and NUL in a part are written as `%25`, `%5C` and `%00`, so two different paths never
-  share a folder. Case is kept, except in the host.
+- In the owner and the name, `%`, `\`, control characters (bytes below 0x20, and 0x7f), a
+  leading or trailing space and a trailing dot are written as `%` and two hex digits (`%25`,
+  `%5C`, `%0A`, `%20`, `%2E`). A name of `.` or `..` is an error. Encoding `%` itself means two
+  different paths never share a folder. Spaces and dots at the edges are encoded rather than
+  refused, because Windows and SMB shares drop them from a name, which would merge two repos
+  on a NAS. Case is kept, except in the host.
 - Two entries of one source that name the same folder, ignoring case, fail the listing and the
   error names both. That catches one repo listed twice (`https://github.com/me/a.git` and
   `git@github.com:me/a`) and two that a case-insensitive disk would merge.
@@ -44,6 +48,7 @@ GitHub's `refs/pull/*` is left out unless the config asks for it.
 | `https://gitlab.com/g/sub/proj.git` | `gitlab.com/g%2Fsub/proj.git` |
 | `https://host/a.git` | `host/_/a.git` |
 | `https://host/me/my%20repo` | `host/me/my repo.git` |
+| `https://host/me./a%0A` | `host/me%2E/a%0A.git` |
 | `/Users/me/code/notes`, `/Users/me/code/notes/.git` | `local/Users%2Fme%2Fcode/notes.git` |
 | `file:///srv/git/a.git` | `local/srv%2Fgit/a.git` |
 
@@ -104,3 +109,5 @@ as it was before a force-push is `git branch <name> refs/gbu/archive/<when>/refs
 - 2026-12-05: step 1e. Added how a `list` source names a repo from its URL or path. A `list`
   repo's default branch comes from the remote's `HEAD`, read by the cache when it fetches, not
   by the source, so one unreachable repo fails only itself.
+- 2026-12-05: step 1e review. Control characters, edge spaces and a trailing dot in a `list`
+  repo's owner or name are percent-encoded, so they never reach a folder name.
