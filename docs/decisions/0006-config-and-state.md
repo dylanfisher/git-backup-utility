@@ -46,8 +46,8 @@ not TOML or YAML.
   - `concurrency` defaults to 4 and runs from 1 to 64. The run sizes its pool of git processes
     from it; past 64 the network limits a run anyway, and the cap stops a typo such as 4000
     from opening thousands of connections to one host.
-  - An optional key that is absent and has no default reads as its type's zero value, and the
-    table can tell absent from set. The default file shows such a key commented out.
+  - An optional key that is absent and has no default reads as its type's zero value. The
+    default file shows such a key commented out.
   - Paths in the config (a `local` destination's `path`, a path in a `list` source's `repos`)
     must be absolute or start with `~/`. A relative path is an error, because a scheduled run
     starts in a folder the user didn't choose. `~user/` isn't supported. A `repos` entry is a
@@ -91,3 +91,6 @@ Adding a key means one entry in the table; the parser, the default file and the 
   (the sub-points under Decision), and where the data folder is.
 - 2026-12-05: after review of step 1c: byte order mark, plain integer syntax, empty strings,
   the `concurrency` cap, optional keys, URLs kept as written, and the leading `-` rule.
+- 2026-12-05: step 1f. Removed the table's way to tell an absent optional key from one set to
+  its zero value, and its boolean type: no key used them, and the gate fails on unused code.
+  The key that first needs either adds it back.

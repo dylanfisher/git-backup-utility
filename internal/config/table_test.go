@@ -8,24 +8,20 @@ import (
 )
 
 // The keys and kinds below exist only in these tests. They use what later steps will need
-// (optional keys, a list default, a list that may be empty, booleans) without touching the
-// product table.
+// (optional keys, a list default, a list that may be empty) without touching the product
+// table.
 
 type widget struct {
-	label    string
-	hasLabel bool
-	tags     []string
-	extra    []string
-	on       bool
+	label string
+	tags  []string
+	extra []string
 }
 
 // testTable is a set of top-level keys and what they decoded to.
 type testTable struct {
 	keys    []topKey
 	widgets []named[widget]
-	verbose bool
 	note    string
-	hasNote bool
 }
 
 func newTestTable() *testTable {
@@ -38,21 +34,17 @@ func newTestTable() *testTable {
 			{name: "label", typ: text{}, doc: "Optional, with no default."},
 			{name: "tags", typ: list{item: text{}, noun: "tag"}, def: []string{"a", "b"}, doc: "A list with a default."},
 			{name: "extra", typ: list{item: text{}, noun: "extra", allowEmpty: true}, required: true, example: []string{}, doc: "A list that may be empty."},
-			{name: "on", typ: boolean{}, def: false, doc: "A boolean."},
 		},
 		build: func(v values) widget {
-			return widget{label: v.str("label"), hasLabel: v.has("label"), tags: v.strs("tags"), extra: v.strs("extra"), on: v.flag("on")}
+			return widget{label: v.str("label"), tags: v.strs("tags"), extra: v.strs("extra")}
 		},
 	})
 	tt := &testTable{}
 	tt.keys = []topKey{
 		{key{name: "note", typ: text{}, example: "hello", doc: "Optional, with an example."}, func(_ *Config, v values) {
-			tt.note, tt.hasNote = v.str("note"), v.has("note")
+			tt.note = v.str("note")
 		}},
 		{key{name: "secret", typ: text{}, doc: "Optional, with no example."}, func(*Config, values) {}},
-		{key{name: "verbose", typ: boolean{}, def: true, doc: "A boolean with a default."}, func(_ *Config, v values) {
-			tt.verbose = v.flag("verbose")
-		}},
 		{key{name: "widgets", typ: widgets, required: true, doc: "A kinded list."}, func(_ *Config, v values) {
 			tt.widgets = v["widgets"].([]named[widget])
 		}},
@@ -63,23 +55,21 @@ func newTestTable() *testTable {
 func TestOptionalKeysAndDefaults(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		src     string
-		widget  widget
-		verbose bool
-		note    string
+		name   string
+		src    string
+		widget widget
+		note   string
 	}{
 		{
-			name:    "absent keys get defaults or zero values",
-			src:     `{"widgets": [{"kind": "w", "name": "a", "extra": []}]}`,
-			widget:  widget{tags: []string{"a", "b"}, extra: []string{}},
-			verbose: true,
+			name:   "absent keys get defaults or zero values",
+			src:    `{"widgets": [{"kind": "w", "name": "a", "extra": []}]}`,
+			widget: widget{tags: []string{"a", "b"}, extra: []string{}},
 		},
 		{
 			name: "set keys",
-			src: `{"widgets": [{"kind": "w", "name": "a", "label": "x", "tags": ["c"], "extra": ["e"], "on": true}],
-			       "verbose": false, "note": "n"}`,
-			widget: widget{label: "x", hasLabel: true, tags: []string{"c"}, extra: []string{"e"}, on: true},
+			src: `{"widgets": [{"kind": "w", "name": "a", "label": "x", "tags": ["c"], "extra": ["e"]}],
+			       "note": "n"}`,
+			widget: widget{label: "x", tags: []string{"c"}, extra: []string{"e"}},
 			note:   "n",
 		},
 	}
@@ -96,22 +86,10 @@ func TestOptionalKeysAndDefaults(t *testing.T) {
 			if !reflect.DeepEqual(tt.widgets, want) {
 				t.Errorf("widgets = %+v, want %+v", tt.widgets, want)
 			}
-			if tt.verbose != tc.verbose || tt.note != tc.note || tt.hasNote != (tc.note != "") {
-				t.Errorf("verbose, note, has note = %v, %q, %v; want %v, %q", tt.verbose, tt.note, tt.hasNote, tc.verbose, tc.note)
+			if tt.note != tc.note {
+				t.Errorf("note = %q, want %q", tt.note, tc.note)
 			}
 		})
-	}
-}
-
-func TestBooleanWrongType(t *testing.T) {
-	t.Parallel()
-	src := `{"widgets": [{"kind": "w", "name": "a", "extra": [], "on": "yes"}]}`
-
-	_, err := parseKeys("c.json", []byte(src), testHome, newTestTable().keys)
-
-	want := `c.json:1:60: widgets[0].on: want true or false, got a string`
-	if err == nil || err.Error() != want {
-		t.Errorf("error = %v, want %s", err, want)
 	}
 }
 
@@ -184,7 +162,7 @@ func TestUndocumentedFindsEmptyDocs(t *testing.T) {
 	t.Parallel()
 	tt := newTestTable()
 	tt.keys[1].doc = " "
-	tt.keys[3].typ.(*kindedList[widget]).kinds["w"].keys[0].doc = ""
+	tt.keys[2].typ.(*kindedList[widget]).kinds["w"].keys[0].doc = ""
 
 	got := undocumented(tt.keys)
 

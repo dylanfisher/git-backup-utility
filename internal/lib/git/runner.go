@@ -75,7 +75,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if path == "" {
 		found, err := exec.LookPath("git")
 		if err != nil {
-			return nil, fmt.Errorf("git: no git binary on PATH: %w", err)
+			return nil, fmt.Errorf("git: no git binary on PATH; gbu needs git %s or later: %w", minVersion, err)
 		}
 		path = found
 	}

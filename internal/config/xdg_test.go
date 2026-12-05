@@ -75,3 +75,19 @@ func TestDirsDoNotNeedHomeWhenXDGIsSet(t *testing.T) {
 		t.Errorf("DataDir = %q, %v; want /x/gbu", got, err)
 	}
 }
+
+// Changes HOME, so it can't run in parallel. A missing home doesn't fail OSEnv: commands that
+// need no path still run, and an XDG variable can stand in for it.
+func TestOSEnvWithoutHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "/c")
+
+	env := OSEnv()
+
+	if env.Home != "" {
+		t.Errorf("Home = %q, want empty", env.Home)
+	}
+	if got, err := FilePath(env); err != nil || got != "/c/gbu/config.json" {
+		t.Errorf("FilePath = %q, %v; want /c/gbu/config.json", got, err)
+	}
+}
