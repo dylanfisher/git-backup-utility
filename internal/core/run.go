@@ -251,14 +251,15 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 // logLine returns err's message as one line for the log, without git's multi-line stderr; the
 // run summary carries the whole message. It is the first line, except that a git error's stderr
 // is replaced by its last "fatal:" or "error:" line when it has one: git fetch writes
-// "From <url>" first, and the cause after it.
+// "From <url>" first, and the cause after it. The cause can quote the remote as given,
+// password included, so it goes through WithoutUserinfo.
 func logLine(err error) string {
 	msg := err.Error()
 	var ge *git.Error
 	if errors.As(err, &ge) && ge.Stderr != "" {
 		if i := strings.Index(msg, ge.Stderr); i >= 0 {
 			if cause := lastCause(ge.Stderr); cause != "" {
-				return msg[:i] + cause
+				return msg[:i] + git.WithoutUserinfo(cause)
 			}
 		}
 	}

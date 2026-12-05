@@ -66,6 +66,11 @@ func TestLogLineCarriesGitsCause(t *testing.T) {
 			"stage: git fetch: exit status 1: fatal: two",
 		},
 		{
+			"cause without userinfo",
+			&git.Error{Subcommand: "fetch", Err: exit, Stderr: "fatal: unable to access 'https://me:secret@host/r/': 403"},
+			"git fetch: exit status 1: fatal: unable to access 'https://host/r/': 403",
+		},
+		{
 			"no cause line",
 			&git.Error{Subcommand: "fetch", Err: exit, Stderr: "From /srv/a\nsomething else"},
 			"git fetch: exit status 1: From /srv/a",
