@@ -7,9 +7,6 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-// WithoutUserinfo exposes withoutUserinfo for its table test.
-var WithoutUserinfo = withoutUserinfo
-
 // LogLine exposes logLine for its table test.
 var LogLine = logLine
 

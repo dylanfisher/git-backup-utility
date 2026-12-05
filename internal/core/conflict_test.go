@@ -60,18 +60,3 @@ func TestRunCaseOnlyPathDifferenceIsAConflict(t *testing.T) {
 		t.Error("Failed() = false, want true")
 	}
 }
-
-func TestWithoutUserinfo(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"https://me:pa/ss@example.com/o/r.git": "https://example.com/o/r.git",
-		"https://example.com/o/r.git":          "https://example.com/o/r.git",
-		"git@example.com:o/r.git":              "example.com:o/r.git",
-		"/srv/git/o/r.git":                     "/srv/git/o/r.git",
-		"/srv/a@b/r.git":                       "/srv/a@b/r.git",
-	} {
-		if got := core.WithoutUserinfo(in); got != want {
-			t.Errorf("WithoutUserinfo(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

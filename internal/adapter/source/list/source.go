@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
 var _ core.Source = (*Source)(nil)
@@ -43,18 +44,18 @@ func (s *Source) List(context.Context) ([]core.Repo, error) {
 	for _, entry := range s.entries {
 		r, err := repoFor(entry)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("list source %s: entry %q: %w", s.name, redact(entry), err))
+			errs = append(errs, fmt.Errorf("list source %s: entry %q: %w", s.name, git.WithoutUserinfo(entry), err))
 			continue
 		}
 		path, err := r.Path()
 		if err != nil {
-			errs = append(errs, fmt.Errorf("list source %s: entry %q: %w", s.name, redact(entry), err))
+			errs = append(errs, fmt.Errorf("list source %s: entry %q: %w", s.name, git.WithoutUserinfo(entry), err))
 			continue
 		}
 		key := strings.ToLower(path)
 		if prev, ok := seen[key]; ok {
 			errs = append(errs, fmt.Errorf("list source %s: entries %q and %q are both backed up as %s",
-				s.name, redact(prev), redact(entry), path))
+				s.name, git.WithoutUserinfo(prev), git.WithoutUserinfo(entry), path))
 			continue
 		}
 		seen[key] = entry

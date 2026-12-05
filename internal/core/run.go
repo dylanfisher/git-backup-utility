@@ -149,7 +149,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 				}
 				res.Status, res.Err = StatusFailed, fmt.Errorf(
 					"%s from %s clashes with %s from %s, listed first: both back up to one cache folder (letter case aside), so only the first is backed up",
-					rel, withoutUserinfo(repo.CloneURL), first.CachePath, withoutUserinfo(first.Repo.CloneURL))
+					rel, git.WithoutUserinfo(repo.CloneURL), first.CachePath, git.WithoutUserinfo(first.Repo.CloneURL))
 				o.Log.Error("repo", "repo", rel, "source", src.Name(), "err", logLine(res.Err))
 				repos = append(repos, res)
 				continue
@@ -276,25 +276,4 @@ func lastCause(stderr string) string {
 		}
 	}
 	return ""
-}
-
-// withoutUserinfo returns a clone URL without its userinfo, which can hold a password, for
-// error messages. It cuts through the last "@" after the scheme, wherever it is, so a password
-// holding "/" leaves nothing behind. A local path is returned as it is.
-func withoutUserinfo(cloneURL string) string {
-	if i := strings.Index(cloneURL, "://"); i >= 0 {
-		rest := cloneURL[i+3:]
-		if at := strings.LastIndexByte(rest, '@'); at >= 0 {
-			return cloneURL[:i+3] + rest[at+1:]
-		}
-		return cloneURL
-	}
-	// scp-style user@host:path: git's rule is a ':' with no '/' before it.
-	colon, slash := strings.IndexByte(cloneURL, ':'), strings.IndexByte(cloneURL, '/')
-	if colon >= 0 && (slash < 0 || colon < slash) {
-		if at := strings.LastIndexByte(cloneURL[:colon], '@'); at >= 0 {
-			return cloneURL[at+1:]
-		}
-	}
-	return cloneURL
 }

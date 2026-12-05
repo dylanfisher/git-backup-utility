@@ -74,11 +74,56 @@ func checkRemote(remote string) error {
 	if strings.HasPrefix(remote, "-") {
 		return fmt.Errorf("git: remote %q starts with '-'", remote)
 	}
-	// git's own rule: a remote is a local path when it has no ':' or a '/' comes before the
-	// first ':'. Anything else is a URL or scp-style host:path.
-	colon, slash := strings.IndexByte(remote, ':'), strings.IndexByte(remote, '/')
-	if colon < 0 || (slash >= 0 && slash < colon) {
+	if !IsURL(remote) && !IsSCP(remote) {
 		return checkAbs("local remote", remote)
 	}
 	return nil
+}
+
+// IsURL reports whether git reads remote as a URL: a scheme of ASCII letters, digits and
+// "+-.", starting with a letter or digit, then "://". git's is_url() applies the same test.
+func IsURL(remote string) bool {
+	scheme, rest, ok := strings.Cut(remote, ":")
+	if !ok || scheme == "" || !strings.HasPrefix(rest, "//") {
+		return false
+	}
+	for i := 0; i < len(scheme); i++ {
+		c := scheme[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || !strings.ContainsRune("+-.", rune(c))) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsSCP reports whether git reads remote as scp-style [user@]host:path: it isn't a URL, and it
+// has a colon with no slash before the first one (git-clone(1), "GIT URLS"). A leading colon
+// counts, with an empty host, as git reads it. A remote that is neither a URL nor scp-style is
+// a local path, so /srv/a:b is a path.
+func IsSCP(remote string) bool {
+	colon := strings.IndexByte(remote, ':')
+	return colon >= 0 && !strings.Contains(remote[:colon], "/") && !IsURL(remote)
+}
+
+// WithoutUserinfo returns remote without its userinfo, which can hold a password, for error
+// messages. It cuts through the last "@" after "://", wherever it is, so a password holding "/"
+// leaves nothing behind. Any remote holding "://" is cut that way, URL or not, since cutting
+// too much from a message costs less than showing a password. A local path is returned as it
+// is.
+func WithoutUserinfo(remote string) string {
+	if i := strings.Index(remote, "://"); i >= 0 {
+		rest := remote[i+3:]
+		if at := strings.LastIndexByte(rest, '@'); at >= 0 {
+			return remote[:i+3] + rest[at+1:]
+		}
+		return remote
+	}
+	if IsSCP(remote) {
+		colon := strings.IndexByte(remote, ':')
+		if at := strings.LastIndexByte(remote[:colon], '@'); at >= 0 {
+			return remote[at+1:]
+		}
+	}
+	return remote
 }

@@ -1,6 +1,10 @@
 package config
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
+)
 
 // ListSource is the settings of a source of kind "list": a fixed list of git repos.
 type ListSource struct {
@@ -45,18 +49,8 @@ func (repoRef) decode(d *decoder, path string, n *node) (any, bool) {
 		d.at(n.off, path, "%q starts with -, which git would read as an option", s)
 		return nil, false
 	}
-	if isGitURL(s.(string)) {
+	if git.IsURL(s.(string)) || git.IsSCP(s.(string)) {
 		return s, true
 	}
 	return absPath{}.decode(d, path, n)
-}
-
-// isGitURL reports whether git reads s as a URL rather than a path: it has a scheme
-// ("https://", "file://"), or it is scp-like ("git@host:path"), with a colon before any slash.
-func isGitURL(s string) bool {
-	if strings.Contains(s, "://") {
-		return true
-	}
-	colon := strings.IndexByte(s, ':')
-	return colon > 0 && !strings.Contains(s[:colon], "/")
 }

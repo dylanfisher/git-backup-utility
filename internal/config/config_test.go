@@ -25,6 +25,8 @@ func TestParseValidConfig(t *testing.T) {
         "git@github.com:me/b.git",
         "~/code/c",
         "/srv/git/d.git/",
+        ":e", // scp-style with an empty host, as git reads it
+        "/srv/f://g/", // a path: a slash comes before the first colon
       ],
     },
   ],
@@ -41,7 +43,7 @@ func TestParseValidConfig(t *testing.T) {
 
 	want := Config{
 		Sources: []Source{{Name: "mine", Settings: ListSource{Repos: []string{
-			"https://github.com/me/a.git", "git@github.com:me/b.git", "/home/u/code/c", "/srv/git/d.git",
+			"https://github.com/me/a.git", "git@github.com:me/b.git", "/home/u/code/c", "/srv/git/d.git", ":e", "/srv/f:/g",
 		}}}},
 		Destinations: []Destination{
 			{Name: "disk", Settings: LocalDestination{Path: "/home/u"}},

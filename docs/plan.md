@@ -111,8 +111,6 @@ first review (`DefaultBranch` on a clone with a detached `HEAD`) and passed the 
 Carried from phase 1's reviews, for the briefs of the steps that touch them:
 - Config's `boolean` type and `values.has` were deleted in 1f because nothing used them; the step
   that needs one adds it back (2a or 2b).
-- Stripping userinfo from a URL exists twice (`internal/core`, `source/list`); a third use moves
-  it to `internal/lib`.
 - A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
   branch; 2b's source reports the short name.
 
@@ -126,9 +124,6 @@ first two are fixed before the phase 2 owner check runs a real backup:
   in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
   what it overwrites. The destination archives the live refs a fetch would move or delete, or
   refuses to. Needs an amendment to 0004.
-- **Git's rule for scp-style `host:path` is written four times** (`config/source_list.go`,
-  `source/list/name.go`, `lib/git/remote.go`, `core/run.go`), two with `colon > 0` and two with
-  `colon >= 0`. Move one classifier to `internal/lib`. This replaces the userinfo note above.
 - **`gbu init`'s next-step hint doesn't shell-quote the path** and wraps the command in `%q`.
 - **Removing a half-written `gbu init` file has no test** (already in the log).
 

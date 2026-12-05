@@ -84,6 +84,7 @@ func TestListRefusesEntriesItCannotName(t *testing.T) {
 		"git@host:../x",
 		"git@host:me/./a",
 		"git@:me/a",
+		":me/a",
 		"git@ho st:me/a",
 		"/",
 		"relative/path",
