@@ -1,7 +1,7 @@
 # 0004. A run fetches into a local mirror cache that never loses a ref, then copies to destinations
 
 - **Date:** 2026-12-05
-- **Status:** proposed
+- **Status:** accepted
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 0005. Three destination kinds: local, git and S3
 
 - **Date:** 2026-12-05
-- **Status:** proposed
+- **Status:** accepted
 
 ## Context
 
@@ -35,6 +35,6 @@ A destination failing affects only that destination; the others still run.
 
 ## Consequences
 
-`local` and `git` need nothing beyond `git`. `s3` needs a client: either a dependency or a
-hand-written request signer, decided with the owner before phase 4. Repacking the cache
+`local` and `git` need nothing beyond `git`. `s3` uses the AWS SDK for Go v2
+([0008](0008-s3-via-aws-sdk-go-v2.md)). Repacking the cache
 replaces pack files, which a later S3 sync then has to re-upload and clean up (plan phase 5).

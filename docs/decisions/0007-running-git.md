@@ -1,7 +1,7 @@
 # 0007. gbu runs the system git, and a token never appears in arguments, URLs or files
 
 - **Date:** 2026-12-05
-- **Status:** proposed
+- **Status:** accepted
 
 ## Context
 

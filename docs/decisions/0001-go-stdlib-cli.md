@@ -42,3 +42,9 @@ palettes and the rest of `guide/interaction.md`.
 One static binary per OS and architecture from `GOOS`/`GOARCH`; a Go 1.27 build runs on macOS
 12 (checked on the owner's 2015 MacBook Pro). Backends such as S3 need either a dependency or a
 hand-written client; that choice gets its own record when S3 is built.
+
+## Amendments
+
+- 2026-12-05: S3 uses aws-sdk-go-v2 ([0008](0008-s3-via-aws-sdk-go-v2.md)). The owner's rule for
+  dependencies: "prefer non-third party", meaning a vendor's official SDK or `golang.org/x` over
+  a community package.

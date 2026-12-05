@@ -40,7 +40,7 @@ Non-negotiable, regardless of stack. Rationale: [docs/principles.md](docs/princi
 4. **Smallest change that solves the problem.** No drive-by refactors, renames, or reformatting outside the task.
 5. **Fail loudly.** No empty catches, no silent fallbacks, no defaults that mask a missing value.
 6. **Delete, don't comment out.** Git remembers.
-7. **No new dependencies without asking first.** Say what it's for and what it replaces.
+7. **No new dependencies without asking first.** Say what it's for and what it replaces. Prefer first-party: the vendor's official SDK, or `golang.org/x`.
 8. **Style is the formatter's job.** If a tool enforces it, it does not belong in this file or in review.
 9. **Tests are deterministic.** No waiting on real time: inject the clock or wait on a condition. A flaky test gets a hunt for the cause, not a rerun.
 

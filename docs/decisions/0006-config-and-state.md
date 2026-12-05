@@ -1,7 +1,7 @@
 # 0006. Config is commented JSON under ~/.config/gbu, with every key declared once
 
 - **Date:** 2026-12-05
-- **Status:** proposed
+- **Status:** accepted
 
 ## Context
 

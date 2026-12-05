@@ -26,17 +26,14 @@ with steps that don't depend on them.
 
 ### Run order
 
-Set by the owner. Until then: phases 1 to 6 in order, starting once the owner accepts or amends
-records 0004–0007.
+Set by the owner on 2026-12-05: phases 1 to 6 in order. The owner left the design to the agent's
+judgment ("use your best judgement for the rest"), so records 0004–0008 are accepted, and calls a
+builder makes under them follow the "let the run decide" rule in agent-rules.md.
 
 ## Waiting on the owner
 
-- **Accept or amend the proposed records** 0004 (mirror cache and archived refs), 0005 (destination
-  kinds), 0006 (config and state) and 0007 (running git). Phase 1 builds on all four.
-- **Before phase 4:** how the S3 destination signs its requests. One option is a dependency:
-  `minio-go` is small and S3-only, while `aws-sdk-go-v2` is large. The other is a hand-written
-  SigV4 signer (about 200 lines of crypto code to own). AGENTS.md requires asking first.
-- **Before step 2b:** create the read-only token and the 1Password item that `.env.example` names.
+- **Before the owner check in phase 2:** create the read-only token and the 1Password item that
+  `.env.example` names. Steps 2a–2d don't need it; their tests use fakes.
 
 ## Phase 1 — Back up local repos end to end
 
@@ -128,19 +125,23 @@ from day one), the mirror cache, and the `local` destination.
 
 ## Phase 4 — Remote destinations and restore
 
-Starts only after the owner decides how S3 is signed (see Waiting on the owner).
-
 - [ ] **4a ∥ `git` destination.** `internal/adapter/dest/git`: `push --mirror` to a URL template,
       with optional `git init --bare` over SSH. Records: 0005, 0007. Verify: push to a `file://`
       bare repo; the archived refs arrive; a missing target fails with a clear message.
-- [ ] **4b ∥ `s3` destination.** `internal/adapter/dest/s3`: sync the cache's bare-repo files, new
-      packs only, refs last, an endpoint and region for non-AWS stores. Records: 0005, and the
-      signing decision as a new record. Verify: against an in-memory S3 fake on `httptest`; an
-      upload interrupted between packs and refs leaves the previous snapshot intact.
+- [ ] **4b ∥ `s3` destination.** `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
+      bare-repo files, new packs only (multipart for large ones), refs last; `endpoint`,
+      `path_style` and region for non-AWS stores; static credentials from gbu's sources, or the
+      SDK's default chain when the config says so. Adds the SDK modules 0008 names to `go.mod`,
+      and updates AGENTS.md's Stack line. Records: 0005, 0008. Verify: against an in-memory S3
+      fake on `httptest`; an upload interrupted between packs and refs leaves the previous
+      snapshot intact; the configured endpoint and path style reach the fake.
 - [ ] **4c Restore** (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
       each kind, plus `--before <date>` to list archived refs. Verify: a round trip per
       destination kind; the restored repo passes `git fsck` and matches the source's refs and
       archive refs.
+
+- [ ] **Owner check:** a backup and restore against a real bucket, AWS and one S3-compatible store
+      (B2 or MinIO), to confirm the checksum setting in 0008.
 
 **Gate:** `./scripts/check`, plus the restore round trips.
 **Result:** —
@@ -193,3 +194,5 @@ Not planned yet; the owner picks from here.
 One line per entry, dated, newest last.
 
 - 2026-12-05: plan written; records 0004–0007 proposed for the owner.
+- 2026-12-05: owner chose aws-sdk-go-v2 for S3 ("prefer non-third party") and left the rest to
+  the agent's judgment; 0004–0007 accepted, 0008 added. Phase 1 can start.
