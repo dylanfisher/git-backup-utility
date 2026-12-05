@@ -41,6 +41,23 @@ func TestRemoteKind(t *testing.T) {
 	}
 }
 
+func TestSCPHost(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"git@github.com:o/r.git": "github.com",
+		"host:r":                 "host",
+		"a@b@host:r":             "host",
+		":r":                     "",
+		"me@:r":                  "",
+		"https://host/r":         "",
+		"/srv/a:b":               "",
+	} {
+		if got := git.SCPHost(in); got != want {
+			t.Errorf("SCPHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestWithoutUserinfo(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{

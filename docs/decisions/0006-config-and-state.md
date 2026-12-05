@@ -57,6 +57,8 @@ not TOML or YAML.
     means; a path is cleaned (`/a/b/` becomes `/a/b`).
   - A `repos` entry starting with `-` is an error, whatever follows, because git would read it
     as an option such as `--upload-pack`.
+  - A scp-style entry with no host (`:path`, `user@:path`) is an error: git would run ssh with
+    an empty host, and the `list` source can't name the repo, so every run would fail it.
   - The default file can't name the user's repos or folder, so it holds an empty `sources` and
     `destinations` with one commented-out example entry per kind, and each key's description
     above it. It parses, and fails validation only on the two empty lists, whose errors say to
@@ -98,4 +100,4 @@ Adding a key means one entry in the table; the parser, the default file and the 
 - 2026-12-05: phase 1 code review. A `repos` entry is a URL or a path by git's own rule, which
   config, the `list` source, the run and the git runner now share: a leading colon is scp-style
   with an empty host, and a `://` after a slash, or after a scheme git doesn't accept, doesn't
-  make a URL.
+  make a URL. A scp-style entry with no host is an error.

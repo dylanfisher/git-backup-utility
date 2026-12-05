@@ -106,6 +106,19 @@ func IsSCP(remote string) bool {
 	return colon >= 0 && !strings.Contains(remote[:colon], "/") && !IsURL(remote)
 }
 
+// SCPHost returns the host of a scp-style remote, without the user before the last "@", or ""
+// when remote isn't scp-style or names no host, as ":path" and "user@:path" don't.
+func SCPHost(remote string) string {
+	if !IsSCP(remote) {
+		return ""
+	}
+	host, _, _ := strings.Cut(remote, ":")
+	if at := strings.LastIndexByte(host, '@'); at >= 0 {
+		host = host[at+1:]
+	}
+	return host
+}
+
 // WithoutUserinfo returns remote without its userinfo, which can hold a password, for error
 // messages. It cuts through the last "@" after "://", wherever it is, so a password holding "/"
 // leaves nothing behind. Any remote holding "://" is cut that way, URL or not, since cutting

@@ -108,11 +108,8 @@ func split(entry string) (string, []string, error) {
 		}
 		return host, segs, nil
 	case git.IsSCP(entry):
-		hostPart, path, _ := strings.Cut(entry, ":")
-		if at := strings.LastIndexByte(hostPart, '@'); at >= 0 {
-			hostPart = hostPart[at+1:]
-		}
-		return strings.ToLower(hostPart), strings.Split(path, "/"), nil
+		_, path, _ := strings.Cut(entry, ":")
+		return strings.ToLower(git.SCPHost(entry)), strings.Split(path, "/"), nil
 	case filepath.IsAbs(entry):
 		return localHost, strings.Split(entry, "/"), nil
 	}
