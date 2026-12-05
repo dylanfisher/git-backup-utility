@@ -29,6 +29,10 @@ type kind[S any] struct {
 type kindedList[S any] struct {
 	noun  string // "source" or "destination"
 	kinds map[string]kind[S]
+	// allowEmpty lets the list have no entries, for a list no run needs.
+	allowEmpty bool
+	// nameDoc describes the "name" key, when the default description doesn't fit.
+	nameDoc string
 }
 
 // named is one decoded entry of a kindedList.
@@ -62,9 +66,13 @@ func (l *kindedList[S]) sorted() []kind[S] {
 
 // common returns the keys every entry has, whatever its kind.
 func (l *kindedList[S]) common() []key {
+	nameDoc := l.nameDoc
+	if nameDoc == "" {
+		nameDoc = "A name for the " + l.noun + " in logs and the run summary, unique among " + l.noun + "s."
+	}
 	return []key{
 		{name: kindKey, typ: text{}, required: true, doc: "Which kind of " + l.noun + " this is, from the kinds below."},
-		{name: nameKey, typ: text{}, required: true, doc: "A name for the " + l.noun + " in logs and the run summary, unique among " + l.noun + "s."},
+		{name: nameKey, typ: text{}, required: true, doc: nameDoc},
 	}
 }
 
@@ -75,7 +83,7 @@ func (l *kindedList[S]) decode(d *decoder, path string, n *node) (any, bool) {
 		d.wrongType(path, l, n)
 		return nil, false
 	}
-	if len(n.items) == 0 {
+	if len(n.items) == 0 && !l.allowEmpty {
 		d.at(n.off, path, "is empty; add at least one %s", l.noun)
 		return nil, false
 	}
