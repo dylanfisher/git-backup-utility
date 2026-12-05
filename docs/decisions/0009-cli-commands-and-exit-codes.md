@@ -64,9 +64,11 @@ clone URL, which may hold a password.
 
 Progress and diagnostics go to stderr through `log/slog`'s text handler, at level Info: a line
 per repo fetched and a line per failure, each with a timestamp, which a scheduled run's log
-needs. A log line names a repo by its folder, as the summary does, and a failure by the first
-line of its error only, so git's multi-line stderr stays out of the log and each failure is
-written in full once, in the summary. Errors that stop a command before or instead of the run (config, git, lock) go to stderr
+needs. A log line names a repo by its folder, as the summary does, and a failure by one line of
+its error only: the first, except that git's stderr is cut to its last `fatal:` or `error:`
+line when it has one, because `git fetch` writes `From <url>` before the cause. So git's
+multi-line stderr stays out of the log and each failure is written in full once, in the
+summary. Errors that stop a command before or instead of the run (config, git, lock) go to stderr
 too, prefixed `gbu:`. There is no `--verbose` or `--quiet` yet: nothing logs below Info, and the
 Info lines are one per repo.
 
@@ -115,3 +117,8 @@ A wrapper script can tell success, failure, a bad command line and "already runn
 repo larger than about two hours of download fails its first fetch on every run until the
 deadline becomes configurable. Adding a source or destination kind means a case in `cmd/gbu`'s
 switch; a missing one panics on the first run that uses it, which a test of the kind catches.
+
+## Amendments
+
+- 2026-12-05: phase 1 code review. A failure's log line carries git's last `fatal:` or `error:`
+  line instead of its first, which for `git fetch` is always `From <url>`.

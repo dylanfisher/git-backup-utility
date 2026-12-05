@@ -126,8 +126,6 @@ first two are fixed before the phase 2 owner check runs a real backup:
   in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
   what it overwrites. The destination archives the live refs a fetch would move or delete, or
   refuses to. Needs an amendment to 0004.
-- **A failed fetch's log line shows only git's `From <url>` line.** The cause is only in the
-  stdout summary; log the last `fatal:` or `error:` line.
 - **Git's rule for scp-style `host:path` is written four times** (`config/source_list.go`,
   `source/list/name.go`, `lib/git/remote.go`, `core/run.go`), two with `colon > 0` and two with
   `colon >= 0`. Move one classifier to `internal/lib`. This replaces the userinfo note above.
