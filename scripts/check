@@ -101,10 +101,19 @@ run lines bash -c '
 '
 run arch      ./scripts/arch
 # Principles 1 and 3 by tool: a literal or block defined in more than one place (dupl, goconst),
-# and exported API nothing reaches from main (deadcode). coretest holds fakes only tests use.
+# and exported API nothing reaches from main (deadcode). coretest and clocktest hold fakes only
+# tests use. deadcode prints paths relative to the module, so the patterns are anchored there.
+# scripts/surface-pending holds one grep -E pattern per line for code a plan phase builds before
+# the step that wires it into main; findings it matches are counted, not failed. The step that
+# does the wiring deletes the file, so the phase ends on the strict check.
 run dupes     tool golangci-lint run --enable-only dupl,goconst ./...
 run surface   bash -c '
-  out=$(go tool -modfile=tools/go.mod deadcode ./... | grep -v "/internal/core/coretest/" || true)
+  out=$(go tool -modfile=tools/go.mod deadcode ./... | grep -v -E "^internal/(core/coretest|lib/clock/clocktest)/" || true)
+  if [ -s scripts/surface-pending ] && [ -n "$out" ]; then
+    pending=$(printf "%s\n" "$out" | grep -c -E -f scripts/surface-pending || true)
+    out=$(printf "%s\n" "$out" | grep -v -E -f scripts/surface-pending || true)
+    printf "\033[33m! %s unreachable funcs excused by scripts/surface-pending\033[0m\n" "$pending"
+  fi
   if [ -n "$out" ]; then echo "$out" >&2; echo "unreachable from main: use it or delete it" >&2; exit 1; fi
   echo "nothing unreachable"
 '

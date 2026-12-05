@@ -83,7 +83,8 @@ from day one), the mirror cache, and the `local` destination.
       context. `cmd/gbu` wiring. Verify: an end-to-end test
       drives `run()` with a config pointing at temp repos and a temp destination, runs it twice
       with a force-push in between, and finds the old commit under the archive ref at the
-      destination.
+      destination. This step deletes `scripts/surface-pending`: until `main` reaches the
+      phase's packages, the gate's deadcode step would fail every earlier step.
 
 **Gate:** `./scripts/check`, plus the end-to-end test in 1f.
 **Result:** —
@@ -254,3 +255,6 @@ One line per entry, dated, newest last.
 - 2026-12-05: plan reviewed before kickoff; owner: "update based on your recommendation and best
   judgement". 0003–0007 amended (staged fetch, `flock`, `HEAD`, git config kept out, destination
   rules), steps gained the matching checks, phase 6 gained 6c and a soak before `1.0.0`.
+- 2026-12-05: phase 1 started. The gate's `surface` step fails code `main` doesn't reach yet, which
+  is every step before 1f. Owner chose "Pending list": `scripts/surface-pending` excuses those
+  paths until 1f deletes it.
