@@ -17,7 +17,7 @@ func init() {
 		doc:         "a folder of bare repos on this computer or a mounted share, such as a NAS.",
 		exampleName: "backup-disk",
 		keys: []key{{
-			name:     "path",
+			name:     pathKey,
 			typ:      absPath{},
 			required: true,
 			example:  "~/Backups/git",
@@ -25,6 +25,6 @@ func init() {
 				"never creates it, so an unmounted share is an error instead of a backup on " +
 				"the wrong disk.",
 		}},
-		build: func(v values) DestinationSettings { return LocalDestination{Path: v.str("path")} },
+		build: func(v values) DestinationSettings { return LocalDestination{Path: v.str(pathKey)} },
 	})
 }

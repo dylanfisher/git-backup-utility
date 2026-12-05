@@ -300,3 +300,9 @@ One line per entry, dated, newest last.
   second with a different commit make the archive fetch refuse (needs a lost cache and a clock
   that repeats); a failed git command with no `fatal:` or `error:` line logs git's first line
   without stripping userinfo.
+- 2026-12-05: owner: "lets build out all remaining phases, included the github and s3 work, so
+  that we can do it properly". Phases 2 to 6 run without the end-of-phase stops; owner checks go
+  under Waiting on the owner. 3b started early, beside 2a and 2b.
+- 2026-12-05: 2a merged after review (PASS); fixed from it: a secret printed by fmt of a struct
+  holding one, no timeout on a credential command, a FIFO hanging the file source, a command's
+  children outliving it.

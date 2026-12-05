@@ -21,6 +21,8 @@ type Config struct {
 	Destinations []Destination
 	// Concurrency is how many repos a run fetches at the same time. It is at least 1.
 	Concurrency int
+	// Credentials lists where secrets come from, in file order. It may be empty.
+	Credentials []Credential
 }
 
 // Source is one entry of "sources".

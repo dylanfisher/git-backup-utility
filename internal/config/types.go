@@ -199,6 +199,9 @@ func (t list) decode(d *decoder, path string, n *node) (any, bool) {
 	return out, ok
 }
 
+// pathKey is the name of a kind's key that holds an absPath, in each kind that has one.
+const pathKey = "path"
+
 // absPath is a folder or file path that is absolute or starts with ~/. A relative path is an
 // error, because a scheduled run starts in a folder the user didn't choose.
 type absPath struct{}

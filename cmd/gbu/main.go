@@ -8,6 +8,9 @@ import (
 	"os"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/command"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/env"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/file"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/list"
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
@@ -31,7 +34,28 @@ func main() {
 func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
+		Credentials: credentials,
 	})
+}
+
+// credentials makes one credential source per configured credential, reading environment
+// variables through e. A settings type with no case here is a kind added to config without
+// its adapter, a programming error.
+func credentials(cfg config.Config, e config.Env) *core.Credentials {
+	srcs := map[string]core.CredentialSource{}
+	for _, c := range cfg.Credentials {
+		switch set := c.Settings.(type) {
+		case config.EnvCredential:
+			srcs[c.Name] = env.New(set.Variable, e.Getenv)
+		case config.FileCredential:
+			srcs[c.Name] = file.New(set.Path)
+		case config.CommandCredential:
+			srcs[c.Name] = command.New(set.Command)
+		default:
+			panic(fmt.Sprintf("gbu: no adapter for credential %s's settings %T", c.Name, set))
+		}
+	}
+	return core.NewCredentials(srcs)
 }
 
 // build makes one adapter per configured source and destination. A settings type with no case

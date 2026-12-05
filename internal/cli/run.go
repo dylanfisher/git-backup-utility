@@ -45,6 +45,14 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
+	// Every credential is read before anything else, so a broken one stops the run with its
+	// own error instead of failing each repo that needs it (record 0003).
+	creds := o.Credentials(cfg, o.Env)
+	for _, c := range cfg.Credentials {
+		if _, err := creds.Resolve(ctx, c.Name); err != nil {
+			return fail(o.Stderr, err)
+		}
+	}
 	opts, err := runOptions(o.Env, *dryRun)
 	if err != nil {
 		return fail(o.Stderr, err)
