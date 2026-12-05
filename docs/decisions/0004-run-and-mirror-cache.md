@@ -20,6 +20,33 @@ added ([0005](0005-destination-kinds.md) uploads exactly those to S3). `HEAD` po
 repo's default branch, which the source reports, so a clone of any copy checks that branch out.
 GitHub's `refs/pull/*` is left out unless the config asks for it.
 
+**Naming a `list` repo.** A `list` source has only a URL or a path, so gbu derives
+`<host>/<owner>/<name>` from it, the same way on every run:
+- The host is the URL's host and port, lowercased, without any `user:password@`. A local path,
+  or a `file://` URL with no host, has the host `local`. A host with characters other than
+  letters, digits and `.-_:[]` is an error.
+- The path is split on `/`. A URL's segments are percent-decoded first, as git decodes them; a
+  scp-style path (`git@host:path`) and a local path are taken as written. Empty segments are
+  skipped, a last segment of exactly `.git` (a work tree's git folder) is dropped, and a `.` or
+  `..` segment is an error. A query or fragment is ignored.
+- The name is the last segment without one `.git` suffix. The owner is the segments before it,
+  joined with `%2F`, as GitLab's API writes a nested group; with none, the owner is `_`.
+- `%`, `\` and NUL in a part are written as `%25`, `%5C` and `%00`, so two different paths never
+  share a folder. Case is kept, except in the host.
+- Two entries of one source that name the same folder, ignoring case, fail the listing and the
+  error names both. That catches one repo listed twice (`https://github.com/me/a.git` and
+  `git@github.com:me/a`) and two that a case-insensitive disk would merge.
+
+| Entry | Folder |
+|---|---|
+| `https://github.com/me/a.git`, `git@github.com:me/a` | `github.com/me/a.git` |
+| `ssh://git@host:2222/me/a.git` | `host:2222/me/a.git` |
+| `https://gitlab.com/g/sub/proj.git` | `gitlab.com/g%2Fsub/proj.git` |
+| `https://host/a.git` | `host/_/a.git` |
+| `https://host/me/my%20repo` | `host/me/my repo.git` |
+| `/Users/me/code/notes`, `/Users/me/code/notes/.git` | `local/Users%2Fme%2Fcode/notes.git` |
+| `file:///srv/git/a.git` | `local/srv%2Fgit/a.git` |
+
 **Staged fetch.** A fetch never writes the live refs. It fetches `refs/heads/*` and
 `refs/tags/*` with `--prune` into a staging namespace, `refs/gbu/incoming/*`. gbu then compares
 staging with the live refs and applies the difference in one `git update-ref --stdin`
@@ -74,3 +101,6 @@ as it was before a force-push is `git branch <name> refs/gbu/archive/<when>/refs
   file's existence. Added the cache settings `fetch.unpackLimit=1` and the `files` ref format,
   `HEAD` following the default branch, signal handling, and the rule for a source that fails to
   list. Owner: "update based on your recommendation and best judgement".
+- 2026-12-05: step 1e. Added how a `list` source names a repo from its URL or path. A `list`
+  repo's default branch comes from the remote's `HEAD`, read by the cache when it fetches, not
+  by the source, so one unreachable repo fails only itself.
