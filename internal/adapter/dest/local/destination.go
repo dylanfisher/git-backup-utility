@@ -12,16 +12,11 @@ import (
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
 var _ core.Destination = (*Destination)(nil)
-
-// liveRefspecs are the namespaces that follow the cache, forced and pruned: a branch rewritten
-// or deleted upstream moves or goes here too, and its old commit stays reachable from the
-// archive ref the cache made for it. Nothing under core.RefsIncoming or core.RefsArchive
-// matches them.
-var liveRefspecs = []string{"+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"}
 
 // archiveRefspec copies archive refs without "+" and is fetched without prune: an archive ref
 // is only ever added, so one the cache has lost, as a rebuilt cache has, stays here.
@@ -40,15 +35,16 @@ var initOptions = git.InitOptions{
 // Destination keeps a bare copy of each repo under a root folder. It is safe for concurrent
 // use on different repos.
 type Destination struct {
-	name string
-	root string
-	git  *git.Runner
+	name  string
+	root  string
+	git   *git.Runner
+	clock clock.Clock
 }
 
 // New returns a destination called name that keeps its repos under root, an absolute path to
-// a folder that must exist whenever Update runs.
-func New(name, root string, runner *git.Runner) *Destination {
-	return &Destination{name: name, root: root, git: runner}
+// a folder that must exist whenever Update runs. clk dates the archive refs it makes.
+func New(name, root string, runner *git.Runner, clk clock.Clock) *Destination {
+	return &Destination{name: name, root: root, git: runner, clock: clk}
 }
 
 // Name returns the destination's name from the config.
@@ -59,9 +55,11 @@ func (d *Destination) Name() string { return d.name }
 // missing root is an error, so an unmounted share isn't replaced by a folder on the local
 // disk. It first adds the cache's new archive refs, and fails if the cache holds a different
 // commit under the name of an archive ref this copy has, since an archive ref never changes.
-// Then it brings branches and tags in line with the cache, pruning those the cache no longer
-// has; archive refs first, so a moved branch never arrives without its archive. HEAD then
-// points at repo.DefaultBranch, or stays as it was when that is empty.
+// Then it brings branches and tags in line with the cache the way the cache follows its
+// remote (core.MirrorRefs): a ref it deletes or moves without keeping the old object gets an
+// archive ref here, unless one from the cache already keeps that object, so the copy never
+// drops a commit even when the cache was lost and rebuilt. HEAD then points at
+// repo.DefaultBranch, or stays as it was when that is empty.
 func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath string) error {
 	rel, err := repo.Path()
 	if err != nil {
@@ -89,7 +87,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, rel, dir, cach
 	if err := d.addArchives(ctx, dir, cachePath); err != nil {
 		return err
 	}
-	if err := d.git.Fetch(ctx, dir, cachePath, liveRefspecs, true); err != nil {
+	if err := core.MirrorRefs(ctx, d.git, d.clock, dir, cachePath); err != nil {
 		return err
 	}
 	if repo.DefaultBranch == "" {

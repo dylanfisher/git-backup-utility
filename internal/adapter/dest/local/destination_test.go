@@ -5,9 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock/clocktest"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git/gittest"
 )
@@ -18,6 +20,7 @@ const archivedFeature = core.RefsArchive + "20260101T000000Z/refs/heads/feature"
 // into refs/gbu/incoming/, then live and archive refs written by a ref transaction.
 type fixture struct {
 	r     *git.Runner
+	clk   *clocktest.Clock
 	src   *gittest.Repo
 	cache string
 	repo  core.Repo
@@ -36,7 +39,8 @@ func newFixture(t *testing.T) *fixture {
 	src.Commit("two")
 	src.Git("tag", "--annotate", "--message=v2", "v2")
 	f := &fixture{
-		r: r, src: src, cache: filepath.Join(t.TempDir(), "cache.git"),
+		r: r, clk: clocktest.New(time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)),
+		src: src, cache: filepath.Join(t.TempDir(), "cache.git"),
 		repo: core.Repo{Host: "example.com", Owner: "me", Name: "proj", DefaultBranch: "trunk"},
 	}
 	err := r.Init(t.Context(), f.cache, git.InitOptions{RefFormat: "files", Config: []git.Setting{{Key: "gc.auto", Value: "0"}}})
@@ -51,27 +55,35 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// sync fetches the source into the cache's staging refs and copies them to the live refs,
-// deleting live refs the source no longer has. It leaves the staging refs in place, as a
-// destination must never copy them.
+// sync empties the cache's staging refs, fetches the source into them and copies them to the
+// live refs, deleting live refs the source no longer has first, so a branch may become a
+// directory or the reverse. It archives nothing, as a cache that was lost and rebuilt in
+// between would not, and leaves the staging refs in place, as a destination must never copy
+// them.
 func (f *fixture) sync(t *testing.T) {
 	t.Helper()
+	var stale []git.RefUpdate
+	for ref := range f.refs(t, f.cache, core.RefsIncoming) {
+		stale = append(stale, git.RefUpdate{Ref: ref})
+	}
+	f.update(t, stale...)
 	specs := []string{"+refs/heads/*:" + core.RefsIncoming + "heads/*", "+refs/tags/*:" + core.RefsIncoming + "tags/*"}
 	if err := f.r.Fetch(t.Context(), f.cache, f.src.Dir, specs, true); err != nil {
 		t.Fatal(err)
 	}
 	incoming := f.refs(t, f.cache, core.RefsIncoming)
-	var updates []git.RefUpdate
+	var deletes, updates []git.RefUpdate
 	for ref, oid := range incoming {
 		updates = append(updates, git.RefUpdate{Ref: "refs/" + strings.TrimPrefix(ref, core.RefsIncoming), New: oid})
 	}
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
 		for ref := range f.refs(t, f.cache, prefix) {
 			if _, ok := incoming[core.RefsIncoming+strings.TrimPrefix(ref, "refs/")]; !ok {
-				updates = append(updates, git.RefUpdate{Ref: ref})
+				deletes = append(deletes, git.RefUpdate{Ref: ref})
 			}
 		}
 	}
+	f.update(t, deletes...)
 	f.update(t, updates...)
 }
 
@@ -112,7 +124,7 @@ func TestUpdateMakesAClonableCopy(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	d := local.New("disk", root, f.r)
+	d := local.New("disk", root, f.r, f.clk)
 	if d.Name() != "disk" {
 		t.Errorf("Name() = %q, want disk", d.Name())
 	}
@@ -148,14 +160,18 @@ func TestUpdatePrunesADeletedBranchAndKeepsItsArchive(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	d := local.New("disk", root, f.r)
+	d := local.New("disk", root, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
+	v1 := f.refs(t, f.cache, "refs/tags/")["refs/tags/v1"]
 	f.src.Git("branch", "--delete", "--force", "feature")
 	f.src.Git("tag", "--delete", "v1")
 	f.src.Commit("three")
 	f.sync(t)
+	// The cache archives the deleted tag, as a real one does. The deleted branch's commit is
+	// already kept by archivedFeature.
+	f.update(t, git.RefUpdate{Ref: core.RefsArchive + "20261205T085959Z/refs/tags/v1", New: v1})
 
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
@@ -188,7 +204,7 @@ func TestUpdateLeavesHEADAloneWithoutADefaultBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	d := local.New("disk", root, f.r)
+	d := local.New("disk", root, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +223,7 @@ func TestUpdateWritesSettings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	if err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(root, f.mustPath(t))
@@ -230,7 +246,7 @@ func TestUpdatePointsHEADAtADefaultBranchNotYetInTheCache(t *testing.T) {
 	root := t.TempDir()
 	f.repo.DefaultBranch = "missing"
 
-	if err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 

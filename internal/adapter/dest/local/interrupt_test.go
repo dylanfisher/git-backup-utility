@@ -22,7 +22,7 @@ func TestInterruptedUpdateKeepsPreviousRefs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	if err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(root, f.mustPath(t))
@@ -33,7 +33,7 @@ func TestInterruptedUpdateKeepsPreviousRefs(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	started := filepath.Join(t.TempDir(), "started")
-	stalled := local.New("disk", root, stallingRunner(t, started))
+	stalled := local.New("disk", root, stallingRunner(t, started), f.clk)
 	done := make(chan error, 1)
 	go func() { done <- stalled.Update(ctx, f.repo, f.cache) }()
 	waitFor(t, "the fetch to start", func() bool {
@@ -57,7 +57,7 @@ func TestInterruptedUpdateKeepsPreviousRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatalf("the Update after the interrupted one failed: %v", err)
 	}
 	if got, want := f.refs(t, dest, ""), f.wantRefs(t); !maps.Equal(got, want) {
