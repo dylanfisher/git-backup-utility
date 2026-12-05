@@ -12,6 +12,7 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
@@ -49,7 +50,7 @@ func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
 	for _, d := range cfg.Destinations {
 		switch set := d.Settings.(type) {
 		case config.LocalDestination:
-			dests = append(dests, local.New(d.Name, set.Path, g))
+			dests = append(dests, local.New(d.Name, set.Path, g, clock.Real{}))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}

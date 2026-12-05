@@ -40,6 +40,11 @@ var cacheInit = git.InitOptions{
 type cache struct {
 	git   *git.Runner
 	clock clock.Clock
+	// reuseArchives makes apply skip archiving an old object that an archive ref of the same
+	// ref already holds. MirrorRefs sets it: a destination receives the cache's archive refs
+	// first, and archiving the same commits again would double them. The cache leaves it off,
+	// so its run summary reports every deletion and rewrite.
+	reuseArchives bool
 	// beforeTransaction, when set, runs between listing the refs and the transaction. Only
 	// tests set it, to change a ref in between as another process could.
 	beforeTransaction func()
@@ -103,10 +108,34 @@ func (c *cache) stage(ctx context.Context, repo Repo, gitDir string) (Repo, erro
 			// A HEAD outside refs/heads/ names no branch, which is the same as none.
 		}
 	}
+	return repo, c.fetchStaged(ctx, gitDir, repo.CloneURL)
+}
+
+// fetchStaged empties staging and fetches remote's branches and tags into it.
+func (c *cache) fetchStaged(ctx context.Context, gitDir, remote string) error {
 	if err := c.clearStaging(ctx, gitDir); err != nil {
-		return repo, err
+		return err
 	}
-	return repo, c.git.Fetch(ctx, gitDir, repo.CloneURL, stagingRefspecs, true)
+	return c.git.Fetch(ctx, gitDir, remote, stagingRefspecs, true)
+}
+
+// MirrorRefs makes the branches and tags of the bare repo at gitDir match those of remote the
+// way the cache follows its remote (record 0004): a staged fetch, then one ref transaction (two
+// when a new name clashes with a deleted one) that archives under refs/gbu/archive/, dated by
+// clk, every ref it deletes or moves without keeping the old object, unless an archive ref
+// of that ref already holds the object. Staging is emptied again afterwards, so the repo
+// carries no refs/gbu/incoming/ refs. A destination that is a git repo updates its copy from
+// the cache with it, so it never drops a commit one of its own refs pointed at, even one the
+// cache never archived because the cache was lost and rebuilt in between.
+func MirrorRefs(ctx context.Context, g *git.Runner, clk clock.Clock, gitDir, remote string) error {
+	c := &cache{git: g, clock: clk, reuseArchives: true}
+	if err := c.fetchStaged(ctx, gitDir, remote); err != nil {
+		return err
+	}
+	if _, err := c.apply(ctx, gitDir); err != nil {
+		return err
+	}
+	return c.clearStaging(ctx, gitDir)
 }
 
 // clearStaging deletes every staged ref before a fetch. Fetch is atomic, so a stale staged

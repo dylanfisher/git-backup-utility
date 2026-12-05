@@ -17,7 +17,7 @@ func TestUpdateRefusesAMissingRootAndCreatesNothing(t *testing.T) {
 	share := filepath.Join(t.TempDir(), "share")
 	root := filepath.Join(share, "git")
 
-	err := local.New("nas", root, f.r).Update(t.Context(), f.repo, f.cache)
+	err := local.New("nas", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache)
 
 	if err == nil {
 		t.Fatal("Update succeeded with a missing root, want an error")
@@ -38,7 +38,7 @@ func TestUpdateRefusesARootThatIsAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := local.New("nas", root, f.r).Update(t.Context(), f.repo, f.cache); err == nil {
+	if err := local.New("nas", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err == nil {
 		t.Fatal("Update succeeded with a root that is a file, want an error")
 	}
 	assertOnly(t, filepath.Dir(root), "file")
@@ -57,7 +57,7 @@ func TestUpdateRefusesADanglingSymlinkRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := local.New("nas", root, f.r).Update(t.Context(), f.repo, f.cache)
+	err := local.New("nas", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache)
 
 	if err == nil || !strings.Contains(err.Error(), "mounted") {
 		t.Fatalf("Update = %v, want the missing-root error", err)
@@ -73,7 +73,7 @@ func TestUpdateFailsOnAFileBelowTheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache)
+	err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache)
 
 	rel := f.mustPath(t)
 	if err == nil || !strings.Contains(err.Error(), "disk") || !strings.Contains(err.Error(), rel) {
@@ -100,7 +100,7 @@ func TestUpdateRefusesAnUnsafeRepoPath(t *testing.T) {
 	root := t.TempDir()
 	f.repo.Owner = ".."
 
-	err := local.New("disk", root, f.r).Update(t.Context(), f.repo, f.cache)
+	err := local.New("disk", root, f.r, f.clk).Update(t.Context(), f.repo, f.cache)
 
 	if err == nil || !strings.Contains(err.Error(), "disk") {
 		t.Fatalf("Update = %v, want an error naming the destination", err)

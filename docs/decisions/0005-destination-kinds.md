@@ -12,7 +12,7 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
 ## Decision
 
 - **`local`** — a folder of bare repos, which may be a mounted NAS share. Each one is updated with
-  `git fetch --prune` from the cache repo, so a destination is always a valid repo you can clone
+  `git fetch` from the cache repo, so a destination is always a valid repo you can clone
   from, and an interrupted run leaves it consistent. The root folder must already exist: gbu
   creates repos inside it but never the root, so an unmounted share is an error, not a backup
   written to the local disk under the mount point.
@@ -31,11 +31,13 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     gbu compares the two lists first, because git moves a ref forward to a descendant commit
     even without `+`, and when the cache holds a different commit under a name the
     destination has, the update fails for that repo and changes nothing.
-  - The second fetch uses forced refspecs for `refs/heads/*` and `refs/tags/*` with
-    `--prune`, so a branch deleted upstream leaves `refs/heads/` while its archived copy stays.
-    Archives go first so that an update stopped between the two never leaves a moved branch
-    without its archive. `HEAD` then points at the repo's default branch, or stays as it was
-    when the source reported none.
+  - The second fetch brings `refs/heads/*` and `refs/tags/*` into the copy's own staging
+    namespace, and a ref transaction then makes the copy's branches and tags match, archiving
+    at the destination what it would otherwise drop ([0004](0004-run-and-mirror-cache.md),
+    "Archiving at a destination"). A branch deleted upstream leaves `refs/heads/` while an
+    archived copy stays. Archives go first so that an update stopped between the two never
+    leaves a moved branch without its archive. `HEAD` then points at the repo's default
+    branch, or stays as it was when the source reported none.
   - Each fetch runs with `--atomic`, so its ref updates and prunes are one transaction: a fetch
     that fails, is interrupted, or meets a locked ref changes no ref, and the next run does
     the whole update again. A git killed after ignoring SIGTERM ([0007](0007-running-git.md))
@@ -108,3 +110,6 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: step 1e review. `local` adds archive refs in a fetch of their own, first, never
   pruning or rewriting them, so a rebuilt cache can't delete the destination's history. A
   default branch the cache lacks still becomes `HEAD`.
+- 2026-12-05: phase 1 code review. `local` brings branches and tags into staging and applies
+  them in a ref transaction that archives what it would drop, as recorded in 0004, instead of
+  a forced, pruning fetch.

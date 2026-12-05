@@ -17,7 +17,7 @@ func TestUpdateKeepsArchiveRefsTheCacheLacks(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	d := local.New("disk", root, f.r)
+	d := local.New("disk", root, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestUpdateRefusesToRewriteAnArchiveRef(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	root := t.TempDir()
-	d := local.New("disk", root, f.r)
+	d := local.New("disk", root, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}

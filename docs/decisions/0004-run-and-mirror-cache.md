@@ -93,6 +93,22 @@ would otherwise be lost.
   archive ref costs nothing; a missing one is the loss gbu exists to prevent. Archived refs are kept forever until a retention policy exists (plan
 phase 5). Destinations receive every ref except staging.
 
+**Archiving at a destination.** A destination never drops a commit one of its own refs pointed
+at. Archive refs exist only where they were made, so a cache that was lost and rebuilt while
+upstream force-pushed, deleted a branch or moved a tag holds no archive of the old commit, and
+a destination that copied the cache's branches with a forced, pruning fetch would drop it. A
+destination that is a git repo (`local`) therefore updates its branches and tags the way the
+cache does, with the same code (`core.MirrorRefs`): it empties its own staging, fetches the
+cache's branches and tags into it, and applies the difference in one transaction, or two for a
+name that becomes a directory. A ref it deletes or moves without keeping the old object gets an
+archive ref at the destination, named as above, dated by the destination's clock, in a
+timestamp directory no archive ref at the destination uses yet. The cache's archive refs
+arrive first, in a fetch that never prunes or rewrites, so an old object that an archive ref
+of the same original ref already holds is not archived again. Staging is emptied once more
+after the transaction, so a copy carries no `refs/gbu/incoming/` refs. The cache archives every
+deletion and rewrite even when an archive ref already holds the object, so its run summary
+reports each one.
+
 **A run** lists the repos from every source, fetches each into the cache (four at a time by
 default), then brings each destination up to date from the cache.
 - Each repo is handled start to finish by one worker: the fetch, the ref transaction, `HEAD`,
@@ -178,3 +194,7 @@ stores each ref as a file.
   at the same cache path, by clone URL or by letter case only, fails instead of being dropped.
   Noted what happens past 999 archives in one second, that a panic drops the lock, and the open
   item for refs that differ only in case on a case-insensitive disk.
+- 2026-12-05: phase 1 code review. A destination archives what it would drop, instead of
+  copying branches and tags with a forced, pruning fetch: that fetch lost the old commit when
+  the cache was lost and rebuilt in between, and failed on every run once a branch became a
+  directory or the reverse.

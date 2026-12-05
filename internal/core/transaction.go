@@ -18,7 +18,8 @@ const stampFormat = "20060102T150405Z"
 // the live refs match staging in one transaction (record 0004), or two when a new ref's name
 // clashes with a deleted one (see splitConflicts). A ref deleted upstream, or
 // moved to an object that doesn't contain its old one, is kept under refs/gbu/archive/ in the
-// same transaction. Every update and delete names the old object, and every create requires
+// same transaction, unless reuseArchives is set and an archive ref of that ref already holds
+// the old object. Every update and delete names the old object, and every create requires
 // the ref to be absent, so a ref changed by someone else meanwhile fails the transaction
 // instead of being lost.
 //
@@ -29,7 +30,7 @@ func (c *cache) apply(ctx context.Context, gitDir string) (applied, error) {
 	if err != nil {
 		return applied{}, err
 	}
-	live, staged, stamps := splitRefs(all)
+	live, staged, stamps, kept := splitRefs(all)
 
 	var updates, creates []git.RefUpdate
 	var lost []ArchivedRef
@@ -64,6 +65,9 @@ func (c *cache) apply(ctx context.Context, gitDir string) (applied, error) {
 	creates, later := splitConflicts(creates, deleted)
 	updates = append(creates, updates...)
 
+	if c.reuseArchives {
+		lost = slices.DeleteFunc(lost, func(a ArchivedRef) bool { return kept[a] })
+	}
 	if len(lost) > 0 {
 		dir := RefsArchive + freeStamp(c.clock.Now().UTC().Format(stampFormat), stamps) + "/"
 		for i := range lost {
@@ -121,9 +125,10 @@ func (c *cache) contains(ctx context.Context, gitDir, ref, old, obj string) (boo
 }
 
 // splitRefs sorts a cache repo's refs into the live branches and tags, staging under the live
-// names it will take, and the archive directories already in use.
-func splitRefs(all map[string]string) (live, staged map[string]string, stamps map[string]bool) {
-	live, staged, stamps = map[string]string{}, map[string]string{}, map[string]bool{}
+// names it will take, the archive directories already in use, and the original ref and object
+// of each archive ref, with Archive left empty.
+func splitRefs(all map[string]string) (live, staged map[string]string, stamps map[string]bool, kept map[ArchivedRef]bool) {
+	live, staged, stamps, kept = map[string]string{}, map[string]string{}, map[string]bool{}, map[ArchivedRef]bool{}
 	for ref, obj := range all {
 		switch {
 		case strings.HasPrefix(ref, refsHeads), strings.HasPrefix(ref, refsTags):
@@ -133,11 +138,12 @@ func splitRefs(all map[string]string) (live, staged map[string]string, stamps ma
 		case strings.HasPrefix(ref, stagedTags):
 			staged[refsTags+strings.TrimPrefix(ref, stagedTags)] = obj
 		case strings.HasPrefix(ref, RefsArchive):
-			stamp, _, _ := strings.Cut(strings.TrimPrefix(ref, RefsArchive), "/")
+			stamp, orig, _ := strings.Cut(strings.TrimPrefix(ref, RefsArchive), "/")
 			stamps[stamp] = true
+			kept[ArchivedRef{Ref: orig, Object: obj}] = true
 		}
 	}
-	return live, staged, stamps
+	return live, staged, stamps, kept
 }
 
 // freeStamp returns stamp, or stamp with the first free suffix -001, -002 and so on when an
