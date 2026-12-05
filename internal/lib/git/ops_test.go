@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
@@ -193,6 +194,40 @@ func TestUpdateRefsKeepsNewlineInsideOneCommand(t *testing.T) {
 	}
 }
 
+func TestUpdateRefsRejectsBadInputBeforeRunningGit(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	repo := gittest.NewRepo(t, r)
+	one := repo.Commit("one")
+	two := repo.Commit("two")
+	repo.Git("branch", "other", one)
+	gitDir := filepath.Join(repo.Dir, ".git")
+	before := listRefs(t, r, gitDir, "")
+	// In the -z stream a NUL ends a field, so each of these would run a second command that
+	// moves refs/heads/other.
+	smuggled := "\x00update refs/heads/other\x00" + two + "\x00"
+
+	for name, u := range map[string]git.RefUpdate{
+		"NUL in Ref": {Ref: "refs/heads/x" + smuggled, New: one},
+		"NUL in New": {Ref: "refs/heads/x", New: one + smuggled},
+		"NUL in Old": {Ref: "refs/heads/main", New: one, Old: two + smuggled},
+		"HEAD":       {Ref: "HEAD", New: one},
+		"no refs/":   {Ref: "heads/main", New: one},
+	} {
+		err := r.UpdateRefs(t.Context(), gitDir, []git.RefUpdate{u})
+		var gerr *git.Error
+		if err == nil || errors.As(err, &gerr) {
+			t.Errorf("%s: UpdateRefs = %v, want an error before git runs", name, err)
+		}
+	}
+	if got := listRefs(t, r, gitDir, ""); !maps.Equal(got, before) {
+		t.Errorf("refs = %v, want them unchanged at %v", got, before)
+	}
+	if head := repo.Git("rev-parse", "HEAD"); head != two {
+		t.Errorf("HEAD = %s, want it unchanged at %s", head, two)
+	}
+}
+
 func TestSetHEADAndDefaultBranch(t *testing.T) {
 	t.Parallel()
 	r := gittest.Runner(t)
@@ -243,6 +278,78 @@ func TestDefaultBranchOfDetachedHEAD(t *testing.T) {
 
 	if !errors.Is(err, git.ErrNoHEAD) {
 		t.Fatalf("DefaultBranch = %v, want ErrNoHEAD", err)
+	}
+}
+
+// A clone has refs/remotes/origin/HEAD, which `ls-remote <remote> HEAD` also lists, because
+// the pattern matches the end of a ref name. Only the line for HEAD itself counts.
+func TestDefaultBranchIgnoresOtherSymrefsEndingInHEAD(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	src := gittest.NewRepo(t, r)
+	src.Commit("one")
+	src.Git("switch", "--quiet", "--create", "trunk")
+	src.Git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/heads/main")
+
+	got, err := r.DefaultBranch(t.Context(), src.Dir)
+	if err != nil || got != "refs/heads/trunk" {
+		t.Errorf("DefaultBranch = %q, %v; want refs/heads/trunk", got, err)
+	}
+
+	src.Git("switch", "--quiet", "--detach")
+	if _, err := r.DefaultBranch(t.Context(), src.Dir); !errors.Is(err, git.ErrNoHEAD) {
+		t.Errorf("with HEAD detached, DefaultBranch = %v, want ErrNoHEAD", err)
+	}
+}
+
+func TestFetchRefusesTransportsOutsideTheAllowList(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	cache := newBare(t, r)
+
+	err := r.Fetch(t.Context(), cache, "fd::3", []string{"refs/heads/*:refs/x/*"}, false)
+
+	if err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("Fetch over fd:: = %v, want git's \"not allowed\" error", err)
+	}
+}
+
+func TestFetchRejectsRelativeLocalRemote(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	cache := newBare(t, r)
+
+	for _, remote := range []string{"src", "./src", "../src", "dir/src", "dir/a:b"} {
+		err := r.Fetch(t.Context(), cache, remote, []string{"refs/heads/*:refs/x/*"}, false)
+		var gerr *git.Error
+		if err == nil || errors.As(err, &gerr) || !strings.Contains(err.Error(), "absolute") {
+			t.Errorf("Fetch from %q = %v, want an error saying it must be absolute, before git runs", remote, err)
+		}
+	}
+}
+
+func TestOperationsRejectRelativeGitDir(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	src := gittest.NewRepo(t, r)
+	c := src.Commit("one")
+	ctx := t.Context()
+	const rel = "cache.git"
+
+	calls := map[string]func() error{
+		"Init":       func() error { return r.Init(ctx, rel, git.InitOptions{}) },
+		"Fetch":      func() error { return r.Fetch(ctx, rel, src.Dir, []string{"refs/heads/*:refs/x/*"}, false) },
+		"ListRefs":   func() error { _, err := r.ListRefs(ctx, rel, ""); return err },
+		"UpdateRefs": func() error { return r.UpdateRefs(ctx, rel, []git.RefUpdate{{Ref: "refs/heads/x", New: c}}) },
+		"SetHEAD":    func() error { return r.SetHEAD(ctx, rel, "refs/heads/main") },
+		"IsAncestor": func() error { _, err := r.IsAncestor(ctx, rel, c, c); return err },
+	}
+	for name, call := range calls {
+		err := call()
+		var gerr *git.Error
+		if err == nil || errors.As(err, &gerr) || !strings.Contains(err.Error(), "absolute") {
+			t.Errorf("%s with a relative git dir = %v, want an error saying it must be absolute, before git runs", name, err)
+		}
 	}
 }
 

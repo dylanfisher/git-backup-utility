@@ -18,14 +18,22 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
 - Every invocation goes through one helper in `internal/lib/git`. It sets
   `GIT_TERMINAL_PROMPT=0` (so a missing credential fails instead of hanging a scheduled run),
   `LC_ALL=C` (so output can be parsed), and a context deadline per operation. It returns stderr
-  inside the error, with the subcommand but never the arguments or the environment. A canceled
-  context sends SIGTERM to git's process group, which reaches the helpers git started
-  (`git-remote-https`, `ssh`, `index-pack`) and lets git remove its lock files. A git still
-  running 5 seconds later is killed, and so is any helper left in the group once git is gone.
+  inside the error, with the subcommand but never the arguments or the environment.
+- Each git starts in a session of its own (`setsid`), so it leads a process group that holds the
+  helpers it starts (`git-remote-https`, `ssh`, `index-pack`). A canceled context sends SIGTERM
+  to that group, which lets git remove its lock files. A git still running 5 seconds later is
+  killed, and so is any helper left in the group once git is gone. The session has no
+  controlling terminal, so ssh can't prompt for a host key or a passphrase: it fails with its
+  own message instead of stopping the run until the deadline. A user whose ssh key needs a
+  passphrase must load it into an agent; gbu doesn't set `GIT_SSH_COMMAND`, which would
+  override the user's.
+- Only the transports gbu uses run: `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh`. That refuses
+  `ext::`, `fd::` and any `git-remote-<name>` found on `PATH`.
 - Arguments from outside, such as a remote URL or a ref name, follow `--end-of-options` (git
-  2.24), and a remote that starts with `-` is refused. git's defaults already refuse the `ext::`
-  transport, and with the user's config kept out nothing turns it back on, so gbu adds no
-  `protocol.*` setting.
+  2.24), and a remote that starts with `-` is refused. Repository paths and local remotes must
+  be absolute: git runs in `/`, so a relative path would point somewhere else without an error.
+  A ref transaction accepts only names under `refs/` with no NUL byte, so it can't move the
+  branch `HEAD` points at or add a command to the `-z` stream.
 - The user's global and system git config don't apply to anything gbu runs. A `url.insteadOf`
   rule that rewrites https to ssh would otherwise send a fetch around the token, and settings
   such as `fetch.prune` or `transfer.fsckObjects` would change what a backup keeps. Each child
@@ -36,7 +44,9 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   `GIT_SSH`, `GIT_SSH_COMMAND` and `GIT_SSH_VARIANT` stay, because they belong to the user's ssh
   setup. A child with no repository runs in `/`, so a repository around gbu's working directory
   can't contribute its config. SSH is unaffected: `~/.ssh/config` and the agent belong to ssh,
-  not to git's config.
+  not to git's config. With the global config off, `safe.directory` can't be set either, so a
+  fetch from a local repository owned by another user fails with git's "dubious ownership"
+  error.
 - Credentials reach git through a credential helper that reads the token from an environment
   variable set only on that child process. The helper list is reset first, so the user's own
   helper (the macOS keychain helper, for one) neither answers for gbu nor stores its token.
@@ -74,3 +84,6 @@ user's own credential helper isn't consulted.
   `GIT_CONFIG_NOSYSTEM` plus `GIT_CONFIG_GLOBAL=/dev/null`, with inherited `GIT_*` variables
   removed. Recorded how a cancel stops git's process group and how outside arguments are kept
   from reading as options.
+- 2026-12-05: step 1b review. git runs in its own session, so ssh can't stop a run with a
+  prompt; transports are limited with `GIT_ALLOW_PROTOCOL`; paths must be absolute and ref
+  transactions stay under `refs/`; noted the `safe.directory` consequence.

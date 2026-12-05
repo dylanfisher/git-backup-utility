@@ -24,8 +24,12 @@ type RefUpdate struct {
 // command returns u in the NUL-separated form of `git update-ref -z --stdin`.
 func (u RefUpdate) command() (string, error) {
 	switch {
-	case u.Ref == "":
-		return "", errors.New("git: ref update has no ref")
+	case strings.ContainsRune(u.Ref+u.New+u.Old, 0):
+		// A NUL ends a field in the -z stream, so one here would start a command of its own.
+		return "", fmt.Errorf("git: ref update of %q contains a NUL byte", u.Ref)
+	case !strings.HasPrefix(u.Ref, "refs/"):
+		// HEAD and other names outside refs/ would move whatever branch HEAD points at.
+		return "", fmt.Errorf("git: ref update of %q: ref must start with refs/", u.Ref)
 	case u.MustNotExist && (u.New == "" || u.Old != ""):
 		return "", fmt.Errorf("git: ref update of %s: MustNotExist needs New and no Old", u.Ref)
 	case u.MustNotExist:

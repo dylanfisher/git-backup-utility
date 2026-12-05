@@ -10,15 +10,16 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// waitDelay is how long a canceled git gets to exit after SIGTERM, and how long Wait waits for
-// a grandchild that still holds git's output pipes, before the process is killed and the pipes
-// closed.
-const waitDelay = 5 * time.Second
+// defaultWaitDelay is how long a canceled git gets to exit after SIGTERM, and how long Wait
+// waits for a grandchild that still holds git's output pipes, before the process is killed and
+// the pipes closed.
+const defaultWaitDelay = 5 * time.Second
 
 const (
 	// endOfOptions stops git reading the arguments after it as options, so a URL or ref name
@@ -43,6 +44,8 @@ type Runner struct {
 	path    string
 	timeout time.Duration
 	version version
+	// waitDelay is defaultWaitDelay outside tests.
+	waitDelay time.Duration
 }
 
 // Cmd is one git invocation.
@@ -76,7 +79,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 		}
 		path = found
 	}
-	r := &Runner{path: path, timeout: opts.Timeout}
+	r := &Runner{path: path, timeout: opts.Timeout, waitDelay: defaultWaitDelay}
 	out, err := r.Run(ctx, Cmd{Args: []string{versionCmd}})
 	if err != nil {
 		return nil, err
@@ -97,13 +100,15 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 // deadline passes, git and every process it started are terminated, and the *Error wraps
 // ctx.Err().
 func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
-	defer cancel()
-
 	var args []string
 	if c.GitDir != "" {
+		if err := checkAbs("git dir", c.GitDir); err != nil {
+			return nil, err
+		}
 		args = append(args, "--git-dir="+c.GitDir)
 	}
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
 	args = append(args, c.Args...)
 
 	cmd := exec.CommandContext(ctx, r.path, args...)
@@ -116,17 +121,22 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	// git starts helpers of its own (git-remote-https, ssh, index-pack). Its own process group
-	// lets a cancel reach all of them. SIGTERM, not SIGKILL, so git removes its lock files.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// git starts helpers of its own (git-remote-https, ssh, index-pack). A new session makes
+	// git the leader of a process group that holds all of them, so a cancel reaches them all.
+	// The session also has no controlling terminal, so ssh fails instead of stopping the run
+	// to ask for a passphrase or a host key. SIGTERM, not SIGKILL, so git removes its lock
+	// files.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = waitDelay
+	cmd.WaitDelay = r.waitDelay
 
 	err := cmd.Run()
 	if ctx.Err() != nil && cmd.Process != nil {
 		// A helper that outlived git still has the group ID, which the OS doesn't reuse while
-		// any member lives. ESRCH means none is left.
-		if kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+		// any member lives. ESRCH means none is left; macOS answers EPERM when the only
+		// members left are zombies waiting for init to reap them.
+		kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if kerr != nil && !errors.Is(kerr, syscall.ESRCH) && !errors.Is(kerr, syscall.EPERM) {
 			return nil, fmt.Errorf("git: kill process group %d: %w", cmd.Process.Pid, kerr)
 		}
 	}
@@ -161,6 +171,9 @@ func baseEnv(parent []string) []string {
 		// Neither the system nor the user's global config applies (record 0007).
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		// Only these transports run. Others, such as fd:: or a git-remote-<name> found on
+		// PATH, are refused.
+		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
 		// Messages stay in English, so callers can parse them.
 		"LC_ALL=C",
 	)
@@ -172,6 +185,15 @@ var keptGitVars = map[string]bool{
 	"GIT_SSH":         true,
 	"GIT_SSH_COMMAND": true,
 	"GIT_SSH_VARIANT": true,
+}
+
+// checkAbs refuses a relative path, which git would resolve against the child's working
+// directory, "/", rather than the caller's.
+func checkAbs(what, path string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("git: %s %q must be an absolute path", what, path)
+	}
+	return nil
 }
 
 // subcommand returns the first argument that isn't an option, for naming a call in errors.

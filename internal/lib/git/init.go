@@ -24,6 +24,9 @@ type InitOptions struct {
 // Init creates a bare repository at gitDir with the given ref format and config. Run on an
 // existing repository, it rewrites the config values and leaves the rest alone.
 func (r *Runner) Init(ctx context.Context, gitDir string, opts InitOptions) error {
+	if err := checkAbs("git dir", gitDir); err != nil {
+		return err
+	}
 	args := []string{"init", "--bare"}
 	if opts.RefFormat != "" {
 		switch {

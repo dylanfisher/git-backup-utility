@@ -111,6 +111,34 @@ func TestCancelKillsGitAndItsChildren(t *testing.T) {
 	})
 }
 
+func TestCancelKillsGitThatIgnoresSIGTERM(t *testing.T) {
+	t.Parallel()
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	// The ignored SIGTERM survives exec, so the sleep that replaces the shell ignores it too.
+	path := fakeGit(t, "git version 2.40.0", "trap '' TERM\necho $$ > "+pidFile+".tmp\nmv "+pidFile+".tmp "+pidFile+"\nexec sleep 600")
+	r, err := git.New(t.Context(), git.Options{Path: path, Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	git.SetWaitDelay(r, 50*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Run(ctx, git.Cmd{Args: []string{"fetch"}})
+		done <- err
+	}()
+	waitFor(t, "the stand-in's pid", func() bool {
+		_, err := os.Stat(pidFile)
+		return err == nil
+	})
+
+	cancel()
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run = %v, want context.Canceled", err)
+	}
+}
+
 func TestRunErrorCarriesStderrAndNotEnv(t *testing.T) {
 	t.Parallel()
 	r := gittest.Runner(t)

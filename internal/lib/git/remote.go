@@ -11,7 +11,8 @@ import (
 // detached or missing.
 var ErrNoHEAD = errors.New("git: remote reports no default branch")
 
-// Fetch fetches the refspecs from remote, a URL or a path, into the repository at gitDir.
+// Fetch fetches the refspecs from remote, a URL or an absolute path, into the repository at
+// gitDir.
 // Only the refspecs are fetched: no tags are followed and FETCH_HEAD isn't written. With prune,
 // refs under a refspec's destination that the remote no longer has are deleted.
 func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []string, prune bool) error {
@@ -32,8 +33,8 @@ func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []st
 }
 
 // DefaultBranch returns the ref the remote's HEAD points at, such as "refs/heads/main". It
-// returns ErrNoHEAD when the remote reports none. A remote that advertises an unborn HEAD
-// reports its branch even though the branch has no commits yet.
+// returns ErrNoHEAD when the remote reports none. An empty repository usually reports none,
+// though a server may report the branch its HEAD names before that branch has a commit.
 func (r *Runner) DefaultBranch(ctx context.Context, remote string) (string, error) {
 	if err := checkRemote(remote); err != nil {
 		return "", err
@@ -42,29 +43,39 @@ func (r *Runner) DefaultBranch(ctx context.Context, remote string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	// The symref line reads "ref: refs/heads/main<TAB>HEAD".
+	// The symref line reads "ref: refs/heads/main<TAB>HEAD". The pattern HEAD also matches the
+	// end of other names, such as a clone's refs/remotes/origin/HEAD, so only the line named
+	// exactly HEAD counts.
 	for line := range strings.Lines(string(out)) {
 		target, ok := strings.CutPrefix(line, "ref: ")
 		if !ok {
 			continue
 		}
 		ref, name, ok := strings.Cut(strings.TrimRight(target, "\n"), "\t")
-		if !ok || name != head || ref == "" {
+		if !ok || ref == "" {
 			return "", fmt.Errorf("git ls-remote: unrecognized symref line %q", line)
 		}
-		return ref, nil
+		if name == head {
+			return ref, nil
+		}
 	}
 	return "", ErrNoHEAD
 }
 
-// checkRemote refuses a remote git would read as an option. --end-of-options already stops
-// that; this check fails earlier with a clearer message.
+// checkRemote refuses a remote git would read as an option, and a relative local path.
+// --end-of-options already stops the first; this check fails earlier with a clearer message.
 func checkRemote(remote string) error {
 	if remote == "" {
 		return errors.New("git: remote is empty")
 	}
 	if strings.HasPrefix(remote, "-") {
 		return fmt.Errorf("git: remote %q starts with '-'", remote)
+	}
+	// git's own rule: a remote is a local path when it has no ':' or a '/' comes before the
+	// first ':'. Anything else is a URL or scp-style host:path.
+	colon, slash := strings.IndexByte(remote, ':'), strings.IndexByte(remote, '/')
+	if colon < 0 || (slash >= 0 && slash < colon) {
+		return checkAbs("local remote", remote)
 	}
 	return nil
 }
