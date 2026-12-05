@@ -28,7 +28,15 @@ func (s *CredentialSource) Read(context.Context) (core.Secret, error) {
 	if err != nil {
 		return core.Secret{}, err
 	}
-	defer func() { _ = f.Close() }() // read-only: a close error loses nothing
+	secret, err := s.read(f)
+	if cerr := f.Close(); err == nil && cerr != nil {
+		return core.Secret{}, cerr
+	}
+	return secret, err
+}
+
+// read checks the opened file f and returns its contents.
+func (s *CredentialSource) read(f *os.File) (core.Secret, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return core.Secret{}, err

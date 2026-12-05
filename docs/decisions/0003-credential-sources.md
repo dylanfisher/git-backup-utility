@@ -56,3 +56,12 @@ supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.
   that keeps the secret out of its arguments, the builder amends this record with what it does
   instead. Added the expiry warning: the docs recommend tokens that expire, and an expired token
   otherwise shows up as a failed 3 a.m. run.
+- 2026-12-05: how the first three sources behave (step 2a). Credentials are a top-level
+  `credentials` list, optional, each entry a `kind` (`env`, `file`, `command`) and a `name`
+  unique among credentials that a source's config refers to. `command` is one line run by
+  `/bin/sh -c`, so pipes and quoting work as typed; an error quotes the first line of its
+  stderr, never stdout. `file` refuses a file with any group or other read bit, checked on the
+  opened file, and anything that isn't a regular file. Every source drops trailing line breaks,
+  and an empty value is an error. `gbu run` reads every credential before anything else and
+  stops on the first that fails, so a broken one is one clear error instead of a failure per
+  repo; each is read once per run and the value kept, so a command runs once.

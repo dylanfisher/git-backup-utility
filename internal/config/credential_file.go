@@ -16,13 +16,13 @@ func init() {
 		doc:         "read a file. Suits a machine with no keychain, such as a server.",
 		exampleName: "github-file",
 		keys: []key{{
-			name:     "path",
+			name:     pathKey,
 			typ:      absPath{},
 			required: true,
 			example:  "~/.config/gbu/github-token",
 			doc: "The file, absolute or starting with ~/. gbu refuses a file that group or " +
 				"others can read: chmod 600 it. A trailing line break is dropped.",
 		}},
-		build: func(v values) CredentialSettings { return FileCredential{Path: v.str("path")} },
+		build: func(v values) CredentialSettings { return FileCredential{Path: v.str(pathKey)} },
 	})
 }

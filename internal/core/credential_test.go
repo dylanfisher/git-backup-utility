@@ -17,7 +17,6 @@ func TestResolveDropsTrailingLineBreaks(t *testing.T) {
 	})
 
 	got, err := creds.Resolve(t.Context(), "gh")
-
 	if err != nil {
 		t.Fatal(err)
 	}

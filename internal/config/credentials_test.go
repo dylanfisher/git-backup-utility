@@ -50,17 +50,27 @@ func TestParseCredentialErrors(t *testing.T) {
 		extra string
 		want  string
 	}{
-		{"same name twice",
+		{
+			"same name twice",
 			`"credentials": [{"kind": "env", "name": "a", "variable": "X"}, {"kind": "command", "name": "a", "command": "true"}],`,
-			`4:92: credentials[1].name: "a" is already the name of credentials[0]`},
-		{"unknown kind", `"credentials": [{"kind": "keyring", "name": "a"}],`,
-			`4:26: credentials[0].kind: unknown credential kind "keyring"; the kinds are: command, env, file`},
-		{"missing key", `"credentials": [{"kind": "env", "name": "a"}],`,
-			`4:17: credentials[0]: missing required key "variable"`},
-		{"relative file", `"credentials": [{"kind": "file", "name": "a", "path": "token"}],`,
-			`4:55: credentials[0].path: "token" is a relative path; write an absolute path or one starting with ~/`},
-		{"empty command", `"credentials": [{"kind": "command", "name": "a", "command": " "}],`,
-			`4:61: credentials[0].command: is empty`},
+			`4:92: credentials[1].name: "a" is already the name of credentials[0]`,
+		},
+		{
+			"unknown kind", `"credentials": [{"kind": "keyring", "name": "a"}],`,
+			`4:26: credentials[0].kind: unknown credential kind "keyring"; the kinds are: command, env, file`,
+		},
+		{
+			"missing key", `"credentials": [{"kind": "env", "name": "a"}],`,
+			`4:17: credentials[0]: missing required key "variable"`,
+		},
+		{
+			"relative file", `"credentials": [{"kind": "file", "name": "a", "path": "token"}],`,
+			`4:55: credentials[0].path: "token" is a relative path; write an absolute path or one starting with ~/`,
+		},
+		{
+			"empty command", `"credentials": [{"kind": "command", "name": "a", "command": " "}],`,
+			`4:61: credentials[0].command: is empty`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -8,19 +8,22 @@ type CommandCredential struct {
 
 func (CommandCredential) isCredentialSettings() {}
 
+// commandKey names both the kind and its one key.
+const commandKey = "command"
+
 func init() {
 	credentials.register(kind[CredentialSettings]{
-		name:        "command",
+		name:        commandKey,
 		doc:         "run a command and read the secret from what it prints, such as gh auth token or op read.",
 		exampleName: "github-cli",
 		keys: []key{{
-			name:     "command",
+			name:     commandKey,
 			typ:      text{},
 			required: true,
 			example:  "gh auth token",
 			doc: "A command line, run by /bin/sh. It must exit 0 and print the secret; a " +
 				"trailing line break is dropped.",
 		}},
-		build: func(v values) CredentialSettings { return CommandCredential{Command: v.str("command")} },
+		build: func(v values) CredentialSettings { return CommandCredential{Command: v.str(commandKey)} },
 	})
 }
