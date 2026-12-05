@@ -61,12 +61,14 @@ func runInit(_ context.Context, o Options, args []string) int {
 }
 
 // shellQuote returns s as one word for a POSIX shell: as it is when every byte is one no shell
-// treats specially, and otherwise in single quotes, with each ' written as '\”.
+// treats specially, and otherwise in single quotes, with each single quote in s written as a
+// closing quote, a backslash-escaped quote and an opening quote. = is quoted too, since zsh
+// expands a word that starts with it.
 func shellQuote(s string) string {
 	safe := s != ""
 	for i := 0; i < len(s) && safe; i++ {
 		c := s[i]
-		safe = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("@%+=:,./_-", c) >= 0
+		safe = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("@%+:,./_-", c) >= 0
 	}
 	if safe {
 		return s

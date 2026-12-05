@@ -108,7 +108,7 @@ func TestInitWritesDefaultFile(t *testing.T) {
 // The commands init suggests are copied into a shell, so a --config path is quoted for one.
 func TestInitSuggestsCommandsAShellRuns(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"plain.json", "my config.json", `it's "a" \ $HOME.json`} {
+	for _, name := range []string{"plain.json", "my config.json", `it's "a" \ $HOME.json`, "a=b.json"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h := newHome(t)
@@ -140,6 +140,10 @@ func TestInitSuggestsCommandsAShellRuns(t *testing.T) {
 			}
 			if name == "plain.json" && !strings.Contains(res.stdout, "--config "+path+" ") {
 				t.Errorf("stdout = %q, want a path that needs no quotes left bare", res.stdout)
+			}
+			// zsh expands a word that starts with =, so = is never left bare.
+			if name == "a=b.json" && !strings.Contains(res.stdout, "--config '"+path+"' ") {
+				t.Errorf("stdout = %q, want a path holding = in single quotes", res.stdout)
 			}
 		})
 	}

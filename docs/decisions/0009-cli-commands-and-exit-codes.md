@@ -24,7 +24,7 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
   error names the path, or says the path is a folder, and the command exits 1. A write that
   fails partway removes the partial file, so the next `init` isn't refused. It prints where it
   wrote and the next commands to run, each on its own line, with a `--config` path
-  single-quoted for a shell when it holds anything but letters, digits and `@%+=:,./_-`.
+  single-quoted for a shell when it holds anything but letters, digits and `@%+:,./_-`.
 - `run` loads the config, prints every config error (`file:line:col: message`, one per line)
   and exits without running when there is any. It starts git, checking its version, and calls
   the run ([0004](0004-run-and-mirror-cache.md)) with the cache in `<data folder>/mirrors` and
