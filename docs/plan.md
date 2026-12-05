@@ -34,13 +34,14 @@ builder makes under them follow the "let the run decide" rule in agent-rules.md.
 
 - **Before the owner check in phase 2:** create the read-only token and the 1Password item that
   `.env.example` names. Steps 2a–2d don't need it; their tests use fakes.
-- **After phase 1:** try it. `./scripts/dev init`, add a `list` source and a `local` destination
-  to the config, `./scripts/dev run --dry-run`, then `./scripts/dev run` (owner-run: it writes a
-  real backup, AGENTS.md).
+- **After phase 1:** try it. `go run ./cmd/gbu init`, add a `list` source and a `local`
+  destination to the config, `go run ./cmd/gbu run --dry-run`, then `go run ./cmd/gbu run`
+  (owner-run: it writes a real backup, AGENTS.md). `./scripts/dev` wraps `op run`, which needs
+  the 1Password item that only phase 2 asks for.
 - **On mbp2015** (unreachable over ssh during phase 1): confirm `git fetch --atomic` works on its
   git 2.37.1. gbu requires git 2.32 and passes `--atomic` (documented from 2.31) on every fetch.
 - **Choices made in phase 1, the owner can overrule** (each is in the record named): git 2.32.0
-  minimum, so macOS 12 with Command Line Tools older than 14 must update them (0007); ssh can't
+  minimum, so macOS 12 with Command Line Tools older than Xcode 13.3's must update them (0007); ssh can't
   prompt, so a key with a passphrase needs an agent (0007); a 2-hour deadline per git command and
   exit code 3 for "another run is in progress" (0009); `concurrency` capped at 64, relative paths
   in the config refused (0006); cache and destination folders named `<host>/<owner>/<name>.git`
@@ -114,6 +115,26 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
   it to `internal/lib`.
 - A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
   branch; 2b's source reports the short name.
+
+From the code review of phase 1 (2026-12-05), not fixed; each needs a builder and a test. The
+first two are fixed before the phase 2 owner check runs a real backup:
+- **A `local` destination sticks when a branch `x` becomes `x/y` (or back).** Its
+  `git fetch --atomic --prune` can't drop `refs/heads/x` and create `refs/heads/x/y` together, so
+  that repo fails on every run. Delete the destination's live refs the cache no longer has, then
+  fetch, as the cache's `clearStaging` does.
+- **A destination loses old commits when the cache was lost first.** Archive refs are made only
+  in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
+  what it overwrites. The destination archives the live refs a fetch would move or delete, or
+  refuses to. Needs an amendment to 0004.
+- **One bad or duplicate entry fails a whole `list` source.** `List` returns `nil, err`; core and
+  the `Source` interface expect the good repos beside the error.
+- **A failed fetch's log line shows only git's `From <url>` line.** The cause is only in the
+  stdout summary; log the last `fatal:` or `error:` line.
+- **Git's rule for scp-style `host:path` is written four times** (`config/source_list.go`,
+  `source/list/name.go`, `lib/git/remote.go`, `core/run.go`), two with `colon > 0` and two with
+  `colon >= 0`. Move one classifier to `internal/lib`. This replaces the userinfo note above.
+- **`gbu init`'s next-step hint doesn't shell-quote the path** and wraps the command in `%q`.
+- **Removing a half-written `gbu init` file has no test** (already in the log).
 
 - [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
@@ -292,3 +313,6 @@ One line per entry, dated, newest last.
   practical failure shown); folder names differing only in Unicode normalization can share a
   folder on APFS (needs golang.org/x/text); a URL with and without its default port is backed up
   twice; removing a half-written `gbu init` file has no test (needs a seam over file writes).
+- 2026-12-05: owner ran `/code-review` on phase 1. Doc findings fixed in the same commit (the
+  try-it commands, the Command Line Tools version, the README status). Code findings are listed
+  under Phase 2, not fixed.
