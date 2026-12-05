@@ -48,6 +48,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 		}}}},
 		Destinations: []Destination{{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}}},
 		Concurrency:  4,
+		Schedule:     Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)

@@ -21,6 +21,8 @@ type Config struct {
 	Destinations []Destination
 	// Concurrency is how many repos a run fetches at the same time. It is at least 1.
 	Concurrency int
+	// Schedule is when and how "gbu schedule install" has the OS run the backup.
+	Schedule Schedule
 }
 
 // Source is one entry of "sources".

@@ -49,6 +49,7 @@ func TestParseValidConfig(t *testing.T) {
 			{Name: "nas", Settings: LocalDestination{Path: "/Volumes/nas/git"}},
 		},
 		Concurrency: 4,
+		Schedule:    Schedule{Every: Daily, Hour: 3},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)
