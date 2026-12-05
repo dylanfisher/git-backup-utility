@@ -227,6 +227,11 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	repo, a, err := w.cache.update(ctx, res.Repo, res.CachePath)
 	// A failure after a ref transaction took effect still reports what it changed and archived.
 	res.Repo, res.Archived, res.Changed = repo, a.archived, a.changed
+	if repo.Optional && errors.Is(err, git.ErrNotFound) {
+		res.Status, res.Err = StatusAbsent, err
+		log.Info("absent upstream, skipped", "err", logLine(err))
+		return
+	}
 	if err != nil {
 		res.Status, res.Err = StatusFailed, err
 		log.Error("fetch", "err", logLine(err), "changed", a.changed, "archived", len(a.archived))
