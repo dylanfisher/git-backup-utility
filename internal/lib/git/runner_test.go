@@ -127,8 +127,13 @@ func TestCancelKillsGitThatIgnoresSIGTERM(t *testing.T) {
 		_, err := r.Run(ctx, git.Cmd{Args: []string{"fetch"}})
 		done <- err
 	}()
+	var pid int
 	waitFor(t, "the stand-in's pid", func() bool {
-		_, err := os.Stat(pidFile)
+		b, err := os.ReadFile(pidFile)
+		if err != nil {
+			return false
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(b)))
 		return err == nil
 	})
 
@@ -137,6 +142,9 @@ func TestCancelKillsGitThatIgnoresSIGTERM(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run = %v, want context.Canceled", err)
 	}
+	waitFor(t, "the stand-in to exit", func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	})
 }
 
 func TestRunErrorCarriesStderrAndNotEnv(t *testing.T) {
