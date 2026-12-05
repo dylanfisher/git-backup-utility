@@ -73,7 +73,7 @@ func TestUsageListsEveryCommand(t *testing.T) {
 	t.Parallel()
 	res := newHome(t).gbu("-h")
 
-	for _, cmd := range []string{"init", "run", "version"} {
+	for _, cmd := range []string{"init", "run", "schedule", "version"} {
 		if !strings.Contains(res.stdout, "\n  "+cmd+" ") {
 			t.Errorf("usage lacks %s:\n%s", cmd, res.stdout)
 		}

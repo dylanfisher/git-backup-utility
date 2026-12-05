@@ -50,6 +50,11 @@ type Options struct {
 	Version string
 	// Build makes the run's sources and destinations from the config.
 	Build Build
+	// Scheduler returns the adapter for a scheduler name, one of config.Schedulers, that keeps
+	// its files under home.
+	Scheduler func(name, home string) core.Scheduler
+	// Executable returns the absolute path of the running gbu, which a schedule runs.
+	Executable func() (string, error)
 }
 
 // command is one subcommand. run gets the arguments after the command's name.
@@ -64,6 +69,7 @@ func commands() []command {
 	return []command{
 		{name: "init", summary: "write a commented default config file", run: runInit},
 		{name: "run", summary: "back up every repo the config lists, once", run: runRun},
+		{name: "schedule", summary: "install, remove or check the scheduled backup", run: runSchedule},
 		{name: "version", summary: "print the gbu version", run: runVersion},
 	}
 }
@@ -142,6 +148,21 @@ func configPath(flagValue string, env config.Env) (string, error) {
 		return filepath.Abs(flagValue)
 	}
 	return config.FilePath(env)
+}
+
+// loadConfig loads the config file at path. When it has problems, it prints each one and that
+// nothing was done, in the words of outcome, such as "nothing was backed up", and returns ok
+// false with the exit code.
+func loadConfig(o Options, path, outcome string) (cfg config.Config, code int, ok bool) {
+	cfg, err := config.Load(path, o.Env)
+	if errs := config.Errors(nil); errors.As(err, &errs) {
+		return cfg, write(o.Stderr, o.Stderr, fmt.Sprintf("%v\ngbu: the config has %d %s; %s\n",
+			errs, len(errs), plural(len(errs), "problem"), outcome), ExitFailed), false
+	}
+	if err != nil {
+		return cfg, fail(o.Stderr, err), false
+	}
+	return cfg, ExitOK, true
 }
 
 // write writes text to w and returns code, or ExitFailed after reporting to stderr when the

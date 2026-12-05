@@ -16,13 +16,23 @@ const (
 	Weekly Every = "weekly"
 )
 
+// The values of "scheduler".
+const (
+	Cron    = "cron"
+	Launchd = "launchd"
+	Systemd = "systemd"
+)
+
+// Schedulers lists the values of "scheduler", in name order.
+var Schedulers = []string{Cron, Launchd, Systemd}
+
 // Schedule is when the OS scheduler runs gbu, and which scheduler, from the "schedule", "at"
 // and "scheduler" keys (records 0006 and 0012).
 type Schedule struct {
 	Every Every
 	// Hour and Minute are the local time from "at". An hourly schedule uses only Minute.
 	Hour, Minute int
-	// Scheduler is "launchd", "systemd" or "cron", or "" to pick one by OS.
+	// Scheduler is one of Schedulers, or "" to pick one by OS.
 	Scheduler string
 }
 
@@ -45,8 +55,8 @@ func init() {
 	})
 	registerTopKey(key{
 		name:    scheduler,
-		typ:     enum{"cron", "launchd", "systemd"},
-		example: "cron",
+		typ:     enum(Schedulers),
+		example: Cron,
 		doc: `Which OS scheduler "gbu schedule install" uses: "launchd", "systemd" (a user timer) ` +
 			`or "cron". Unset, it is launchd on macOS and systemd on Linux.`,
 	}, func(c *Config, v values) { c.Schedule.Scheduler = v.str(scheduler) })

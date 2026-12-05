@@ -8,11 +8,15 @@ import (
 	"os"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/cron"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/launchd"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/systemd"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/list"
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
@@ -31,6 +35,7 @@ func main() {
 func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
+		Scheduler: scheduler, Executable: os.Executable,
 	})
 }
 
@@ -56,4 +61,18 @@ func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
 		}
 	}
 	return sources, dests
+}
+
+// scheduler returns the adapter for a scheduler name from config.Schedulers. A name with no
+// case here is a scheduler added to config without its adapter, a programming error.
+func scheduler(name, home string) core.Scheduler {
+	switch name {
+	case config.Cron:
+		return cron.New(command.Exec{})
+	case config.Launchd:
+		return launchd.New(home, os.Getuid(), command.Exec{})
+	case config.Systemd:
+		return systemd.New(home, command.Exec{})
+	}
+	panic(fmt.Sprintf("gbu: no adapter for scheduler %q", name))
 }
