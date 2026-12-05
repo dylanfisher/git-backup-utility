@@ -71,11 +71,15 @@ func (c *cache) apply(ctx context.Context, gitDir string) (applied, error) {
 			updates = append(updates, git.RefUpdate{Ref: lost[i].Archive, New: lost[i].Object, MustNotExist: true})
 		}
 	}
+	if c.beforeTransaction != nil {
+		c.beforeTransaction()
+	}
 	if err := c.git.UpdateRefs(ctx, gitDir, updates); err != nil {
 		return applied{}, err
 	}
 	if err := c.git.UpdateRefs(ctx, gitDir, later); err != nil {
-		return applied{}, err
+		// The first transaction took effect: report what it did along with the error.
+		return applied{archived: lost, changed: len(updates) - len(lost)}, err
 	}
 	return applied{archived: lost, changed: len(updates) + len(later) - len(lost), live: staged}, nil
 }

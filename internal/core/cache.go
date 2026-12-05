@@ -40,6 +40,9 @@ var cacheInit = git.InitOptions{
 type cache struct {
 	git   *git.Runner
 	clock clock.Clock
+	// beforeTransaction, when set, runs between listing the refs and the transaction. Only
+	// tests set it, to change a ref in between as another process could.
+	beforeTransaction func()
 }
 
 // applied is what one ref transaction did.
@@ -52,7 +55,8 @@ type applied struct {
 
 // update brings the cache repo at gitDir up to date with repo's remote: the staged fetch, the
 // ref transaction, then HEAD. It returns repo with DefaultBranch set to the branch HEAD now
-// points at, or empty when there is none to point at.
+// points at, or empty when there is none to point at. After an error, the applied it returns still holds
+// whatever a ref transaction changed before the failure.
 func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, applied, error) {
 	repo, err := c.stage(ctx, repo, gitDir)
 	if err != nil {
@@ -60,7 +64,7 @@ func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, app
 	}
 	a, err := c.apply(ctx, gitDir)
 	if err != nil {
-		return repo, applied{}, err
+		return repo, a, err
 	}
 	if repo.DefaultBranch == "" {
 		return repo, a, nil

@@ -212,13 +212,14 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	}
 	log := w.opts.Log.With("repo", res.CachePath)
 	repo, a, err := w.cache.update(ctx, res.Repo, res.CachePath)
-	res.Repo = repo
+	// A failure after a ref transaction took effect still reports what it changed and archived.
+	res.Repo, res.Archived, res.Changed = repo, a.archived, a.changed
 	if err != nil {
 		res.Status, res.Err = StatusFailed, err
-		log.Error("fetch", "err", err)
+		log.Error("fetch", "err", err, "changed", a.changed, "archived", len(a.archived))
 		return
 	}
-	res.Status, res.Archived, res.Changed = StatusOK, a.archived, a.changed
+	res.Status = StatusOK
 	log.Info("fetched", "changed", a.changed, "archived", len(a.archived))
 	for i, d := range w.opts.Destinations {
 		if ctx.Err() != nil {

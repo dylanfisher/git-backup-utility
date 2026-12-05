@@ -19,6 +19,10 @@ func (c *Cache) Stage(ctx context.Context, repo Repo, gitDir string) (Repo, erro
 	return c.stage(ctx, repo, gitDir)
 }
 
+// SetBeforeTransaction makes Apply call f after it lists the refs and before its transaction,
+// so a test can change a ref in between, as another process could.
+func (c *Cache) SetBeforeTransaction(f func()) { c.beforeTransaction = f }
+
 // Apply runs the ref transaction only, and returns the refs it archived.
 func (c *Cache) Apply(ctx context.Context, gitDir string) ([]ArchivedRef, error) {
 	a, err := c.apply(ctx, gitDir)
