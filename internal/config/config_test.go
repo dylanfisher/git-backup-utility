@@ -1,0 +1,270 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const testHome = "/home/u"
+
+func TestParseValidConfig(t *testing.T) {
+	t.Parallel()
+	src := `// My backups.
+{
+  "sources": [
+    {
+      "kind": "list",
+      "name": "mine", // used in logs
+      "repos": [
+        "https://github.com/me/a.git", // a URL holds // but isn't a comment
+        "git@github.com:me/b.git",
+        "~/code/c",
+        "/srv/git/d.git/",
+      ],
+    },
+  ],
+  "destinations": [
+    {"kind": "local", "name": "disk", "path": "~"},
+    {"kind": "local", "name": "nas", "path": "/Volumes/nas/git/"},
+  ],
+}
+`
+	cfg, err := parse("c.json", []byte(src), testHome)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	want := Config{
+		Sources: []Source{{Name: "mine", Settings: ListSource{Repos: []string{
+			"https://github.com/me/a.git", "git@github.com:me/b.git", "/home/u/code/c", "/srv/git/d.git",
+		}}}},
+		Destinations: []Destination{
+			{Name: "disk", Settings: LocalDestination{Path: "/home/u"}},
+			{Name: "nas", Settings: LocalDestination{Path: "/Volumes/nas/git"}},
+		},
+		Concurrency: 4,
+	}
+	if !reflect.DeepEqual(cfg, want) {
+		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)
+	}
+}
+
+func TestParseSetConcurrency(t *testing.T) {
+	t.Parallel()
+	src := `{"sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],
+	         "destinations": [{"kind": "local", "name": "d", "path": "/d"}],
+	         "concurrency": 9}`
+
+	cfg, err := parse("c.json", []byte(src), testHome)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if cfg.Concurrency != 9 {
+		t.Errorf("Concurrency = %d, want 9", cfg.Concurrency)
+	}
+}
+
+// validSrc fills the required keys around extra, so a test can show one problem at a time. Its
+// first line is the opening brace and extra starts on line 4.
+func validSrc(extra string) string {
+	return "{\n" +
+		`  "sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],` + "\n" +
+		`  "destinations": [{"kind": "local", "name": "d", "path": "/d"}],` + "\n" +
+		extra + "\n}"
+}
+
+func TestParseErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		want []string // "line:column: message"; a want ending in "…" matches as a prefix
+	}{
+		{"unknown key", validSrc(`  "concurency": 4`), []string{
+			`4:3: unknown key "concurency"`,
+		}},
+		{"wrong type", validSrc(`  "concurrency": "4"`), []string{
+			`4:18: concurrency: want an integer, got a string`,
+		}},
+		{"null", validSrc(`  "concurrency": null`), []string{
+			`4:18: concurrency: want an integer, got null`,
+		}},
+		{"below the minimum", validSrc(`  "concurrency": 0`), []string{
+			`4:18: concurrency: must be at least 1, got 0`,
+		}},
+		{"not a whole number", validSrc(`  "concurrency": 2.5`), []string{
+			`4:18: concurrency: want a whole number, got 2.5`,
+		}},
+		{"missing required keys", "{\n}", []string{
+			`1:1: missing required key "destinations"`,
+			`1:1: missing required key "sources"`,
+		}},
+		{"empty lists", "{\n  \"sources\": [],\n  \"destinations\": [\n  ],\n}", []string{
+			`2:14: sources: is empty; add at least one source`,
+			`3:19: destinations: is empty; add at least one destination`,
+		}},
+		{"unknown kind", "{\n" + `"sources": [{"kind": "github", "name": "s"}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:22: sources[0].kind: unknown source kind "github"; the kinds are: list`,
+		}},
+		{"missing kind", "{\n" + `"sources": [{"name": "s", "repos": ["/r"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:13: sources[0]: missing required key "kind"`,
+		}},
+		{"unknown and missing keys in an entry", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repo": ["/r"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:13: sources[0]: missing required key "repos"`,
+			`2:43: sources[0]: unknown key "repo"`,
+		}},
+		{"entry is not an object", "{\n" + `"sources": ["/r"],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:13: sources[0]: want an object, got a string`,
+		}},
+		{"duplicate name", "{\n" + `"sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],` + "\n" +
+			`"destinations": [` + "\n" +
+			`  {"kind": "local", "name": "d", "path": "/a"},` + "\n" +
+			`  {"kind": "local", "name": "d", "path": "/b"}]}`, []string{
+			`5:29: destinations[1].name: "d" is already the name of destinations[0]`,
+		}},
+		{"empty name", "{\n" + `"sources": [{"kind": "list", "name": " ", "repos": ["/r"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:38: sources[0].name: is empty`,
+		}},
+		{"duplicate key", validSrc(`  "concurrency": 2,` + "\n" + `  "concurrency": 3`), []string{
+			`5:3: duplicate key "concurrency"`,
+		}},
+		{"relative destination path", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "backups"}]}`, []string{
+			`3:57: destinations[0].path: "backups" is a relative path; write an absolute path or one starting with ~/`,
+		}},
+		{"tilde user path", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "~bob/git"}]}`, []string{
+			`3:57: destinations[0].path: "~bob/git": ~user paths aren't supported; write the full path`,
+		}},
+		{"relative repo path and empty repo list", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repos": ["/r", "code/x"]},` + "\n" +
+			`            {"kind": "list", "name": "t", "repos": []}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:59: sources[0].repos[1]: "code/x" is a relative path; write an absolute path or one starting with ~/`,
+			`3:52: sources[1].repos: is empty; add at least one repo`,
+		}},
+		{"root is not an object", "[]", []string{
+			`1:1: want an object, got a list`,
+		}},
+		{"empty file", "// nothing yet\n", []string{
+			`2:1: the file is empty`,
+		}},
+		{"text after the object", validSrc("") + "\n{}", []string{
+			`6:1: unexpected text after the closing }`,
+		}},
+		{"syntax error stops at the first", "{\n  // a comment\n  \"a\": 1\n  \"b\": 2,\n  \"c\" 3\n}", []string{
+			`4:3: invalid JSON: …`,
+		}},
+		{"unterminated object", "{\n  \"sources\": [", []string{
+			`2:15: invalid JSON: unexpected end of file`,
+		}},
+		{"block comment", "{\n/* x */\n}", []string{
+			`2:1: /* */ comments aren't supported; use // at the start of each line`,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := parse("c.json", []byte(tt.src), testHome)
+
+			var errs Errors
+			if !errors.As(err, &errs) {
+				t.Fatalf("parse error = %v, want Errors", err)
+			}
+			if len(errs) != len(tt.want) {
+				t.Fatalf("got %d errors, want %d:\n%v", len(errs), len(tt.want), err)
+			}
+			for i, e := range errs {
+				got := fmt.Sprintf("%d:%d: %s", e.Line, e.Column, e.Msg)
+				want, prefix := strings.CutSuffix(tt.want[i], "…")
+				if matched := got == want || prefix && strings.HasPrefix(got, want); !matched {
+					t.Errorf("error %d = %q, want %q", i, got, tt.want[i])
+				}
+				if e.File != "c.json" {
+					t.Errorf("error %d file = %q, want c.json", i, e.File)
+				}
+			}
+		})
+	}
+}
+
+func TestParseReportsEveryErrorInFileOrder(t *testing.T) {
+	t.Parallel()
+	src := `{
+  // Comments come first, so a scanner that drops them would shift every line.
+  "concurrency": 0,
+  "sources": [
+    {"kind": "list", "name": "s", "repos": ["rel"]},
+    {"kind": "nope"},
+  ],
+  "destinations": [{"kind": "local", "name": "d", "path": "/d", "extra": true}],
+  "colour": "blue",
+}`
+	_, err := parse("c.json", []byte(src), testHome)
+
+	want := strings.Join([]string{
+		`c.json:3:18: concurrency: must be at least 1, got 0`,
+		`c.json:5:45: sources[0].repos[0]: "rel" is a relative path; write an absolute path or one starting with ~/`,
+		`c.json:6:14: sources[1].kind: unknown source kind "nope"; the kinds are: list`,
+		`c.json:8:65: destinations[0]: unknown key "extra"`,
+		`c.json:9:3: unknown key "colour"`,
+	}, "\n")
+	if err == nil || err.Error() != want {
+		t.Errorf("parse error =\n%v\nwant\n%s", err, want)
+	}
+}
+
+func TestLoadMissingFileSuggestsInit(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.json")
+
+	_, err := Load(path, Env{Home: testHome})
+
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "gbu init") {
+		t.Errorf("Load error = %v, want one naming %s and suggesting gbu init", err, path)
+	}
+}
+
+func TestLoadReadsFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.json")
+	src := validSrc(`  "concurrency": 2,`)
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(path, Env{Home: testHome})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Concurrency != 2 || len(cfg.Sources) != 1 || len(cfg.Destinations) != 1 {
+		t.Errorf("Load = %+v, want the file's values", cfg)
+	}
+}
+
+func TestLoadNamesTheFileInErrors(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte("{\n}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Load(path, Env{Home: testHome})
+
+	if err == nil || !strings.HasPrefix(err.Error(), path+":1:1: ") {
+		t.Errorf("Load error = %v, want it to start with %s:1:1", err, path)
+	}
+}
