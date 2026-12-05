@@ -9,14 +9,21 @@ import (
 
 // Secret is a credential's value. Its String and GoString return a placeholder, so a secret
 // passed to a log line, an error or fmt by mistake doesn't show. Reveal returns the value, for
-// the one call that hands it on.
-type Secret struct{ value string }
+// the one call that hands it on. The value sits behind a pointer because fmt prints a
+// struct's unexported fields without calling their methods: a struct that keeps a Secret in
+// such a field prints an address, not the value.
+type Secret struct{ value *string }
 
 // NewSecret returns a Secret holding value.
-func NewSecret(value string) Secret { return Secret{value: value} }
+func NewSecret(value string) Secret { return Secret{value: &value} }
 
-// Reveal returns the secret's value.
-func (s Secret) Reveal() string { return s.value }
+// Reveal returns the secret's value, or "" for the zero Secret.
+func (s Secret) Reveal() string {
+	if s.value == nil {
+		return ""
+	}
+	return *s.value
+}
 
 // String returns a placeholder, never the value.
 func (Secret) String() string { return "[secret]" }
@@ -65,8 +72,8 @@ func (c *Credentials) Resolve(ctx context.Context, name string) (Secret, error) 
 	if err != nil {
 		return Secret{}, fmt.Errorf("credential %q: %w", name, err)
 	}
-	s.value = strings.TrimRight(s.value, "\r\n")
-	if s.value == "" {
+	s = NewSecret(strings.TrimRight(s.Reveal(), "\r\n"))
+	if s.Reveal() == "" {
 		return Secret{}, fmt.Errorf("credential %q: the value is empty", name)
 	}
 	c.known[name] = s

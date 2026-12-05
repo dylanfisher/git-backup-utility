@@ -12,7 +12,7 @@ var _ core.CredentialSource = (*Credential)(nil)
 // Credential is a fake core.CredentialSource that returns the value it was made with, or the
 // error set by Fail, and counts its reads.
 type Credential struct {
-	value string
+	value core.Secret
 
 	mu    sync.Mutex
 	err   error
@@ -20,7 +20,7 @@ type Credential struct {
 }
 
 // NewCredential returns a fake credential source that reads value.
-func NewCredential(value string) *Credential { return &Credential{value: value} }
+func NewCredential(value string) *Credential { return &Credential{value: core.NewSecret(value)} }
 
 // Fail makes every later Read return err, or the value again when err is nil.
 func (c *Credential) Fail(err error) {
@@ -37,7 +37,7 @@ func (c *Credential) Read(context.Context) (core.Secret, error) {
 	if c.err != nil {
 		return core.Secret{}, c.err
 	}
-	return core.NewSecret(c.value), nil
+	return c.value, nil
 }
 
 // Reads returns how many times Read was called.

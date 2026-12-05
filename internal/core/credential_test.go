@@ -91,3 +91,21 @@ func TestSecretDoesNotPrint(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvedCredentialsDoNotPrint(t *testing.T) {
+	t.Parallel()
+	creds := core.NewCredentials(map[string]core.CredentialSource{"gh": coretest.NewCredential("hunter2")})
+	if _, err := creds.Resolve(t.Context(), "gh"); err != nil {
+		t.Fatal(err)
+	}
+	// fmt prints a struct's unexported fields without calling their methods, as with an adapter
+	// that keeps a Secret in a field.
+	holder := struct{ token core.Secret }{core.NewSecret("hunter2")}
+	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
+		for _, v := range []any{creds, holder} {
+			if got := fmt.Sprintf(format, v); strings.Contains(got, "hunter2") {
+				t.Errorf("Sprintf(%q, %T) = %q, shows the secret", format, v, got)
+			}
+		}
+	}
+}
