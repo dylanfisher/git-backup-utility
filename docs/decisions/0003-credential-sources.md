@@ -60,8 +60,13 @@ supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.
   `credentials` list, optional, each entry a `kind` (`env`, `file`, `command`) and a `name`
   unique among credentials that a source's config refers to. `command` is one line run by
   `/bin/sh -c`, so pipes and quoting work as typed; an error quotes the first line of its
-  stderr, never stdout. `file` refuses a file with any group or other read bit, checked on the
-  opened file, and anything that isn't a regular file. Every source drops trailing line breaks,
-  and an empty value is an error. `gbu run` reads every credential before anything else and
-  stops on the first that fails, so a broken one is one clear error instead of a failure per
-  repo; each is read once per run and the value kept, so a command runs once.
+  stderr, never stdout. A command that runs longer than 60 seconds fails with "timed out", so
+  an approval no one gives at 3 a.m. can't hold a run, which hasn't taken the run lock yet,
+  forever. The command runs in its own process group, and a timeout or cancel kills the whole
+  group, not just the shell. `file` refuses a file with any group or other *read* bit; write
+  bits alone are allowed. The mode is checked on the opened file, a symlink's target being the
+  file checked, and anything that isn't a regular file, a FIFO included, is refused. Every source drops trailing line breaks, and an empty value is an
+  error. `gbu run` reads every credential before anything else, `--dry-run` included, so a
+  dry run may prompt (1Password asking for Touch ID, say), and stops on the first that fails,
+  so a broken one is one clear error instead of a failure per repo; each is read once per run
+  and the value kept, so a command runs once.
