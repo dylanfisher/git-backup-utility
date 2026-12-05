@@ -1,6 +1,10 @@
 package config
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
+)
 
 // ListSource is the settings of a source of kind "list": a fixed list of git repos.
 type ListSource struct {
@@ -35,7 +39,7 @@ func (repoRef) describe() string { return "a git URL or a path" }
 
 // decode keeps a URL as written, because git, not gbu, decides what a URL means, and cleans a
 // path. An entry starting with - is an error whatever follows, since git would read it as an
-// option such as --upload-pack.
+// option such as --upload-pack. A scp-style host:path with no host is an error too.
 func (repoRef) decode(d *decoder, path string, n *node) (any, bool) {
 	s, ok := text{}.decode(d, path, n)
 	if !ok {
@@ -45,18 +49,17 @@ func (repoRef) decode(d *decoder, path string, n *node) (any, bool) {
 		d.at(n.off, path, "%q starts with -, which git would read as an option", s)
 		return nil, false
 	}
-	if isGitURL(s.(string)) {
+	if git.IsURL(s.(string)) {
+		return s, true
+	}
+	if git.IsSCP(s.(string)) {
+		// git would run ssh with no host, and the list source couldn't name the repo, so
+		// every run would fail it.
+		if git.SCPHost(s.(string)) == "" {
+			d.at(n.off, path, "%q is a host:path with no host; write host:path, or an absolute path", s)
+			return nil, false
+		}
 		return s, true
 	}
 	return absPath{}.decode(d, path, n)
-}
-
-// isGitURL reports whether git reads s as a URL rather than a path: it has a scheme
-// ("https://", "file://"), or it is scp-like ("git@host:path"), with a colon before any slash.
-func isGitURL(s string) bool {
-	if strings.Contains(s, "://") {
-		return true
-	}
-	colon := strings.IndexByte(s, ':')
-	return colon > 0 && !strings.Contains(s[:colon], "/")
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
 const (
@@ -87,7 +88,7 @@ func repoFor(entry string) (core.Repo, error) {
 // as git takes them.
 func split(entry string) (string, []string, error) {
 	switch {
-	case strings.Contains(entry, "://"):
+	case git.IsURL(entry):
 		u, err := url.Parse(entry)
 		if err != nil {
 			// url.Parse's error repeats the whole URL, userinfo included, so it isn't wrapped.
@@ -106,23 +107,13 @@ func split(entry string) (string, []string, error) {
 			segs = append(segs, s)
 		}
 		return host, segs, nil
-	case isSCP(entry):
-		hostPart, path, _ := strings.Cut(entry, ":")
-		if at := strings.LastIndexByte(hostPart, '@'); at >= 0 {
-			hostPart = hostPart[at+1:]
-		}
-		return strings.ToLower(hostPart), strings.Split(path, "/"), nil
+	case git.IsSCP(entry):
+		_, path, _ := strings.Cut(entry, ":")
+		return strings.ToLower(git.SCPHost(entry)), strings.Split(path, "/"), nil
 	case filepath.IsAbs(entry):
 		return localHost, strings.Split(entry, "/"), nil
 	}
 	return "", nil, errors.New("is neither a URL nor an absolute path")
-}
-
-// isSCP reports whether git reads entry as scp-style host:path: it has a colon, and no slash
-// before it. Config uses the same rule.
-func isSCP(entry string) bool {
-	colon := strings.IndexByte(entry, ':')
-	return colon > 0 && !strings.Contains(entry[:colon], "/")
 }
 
 // validHost reports whether host is a name, an IPv4 address or a bracketed IPv6 address, with
@@ -149,23 +140,4 @@ func dropEmpty(segs []string) []string {
 		}
 	}
 	return out
-}
-
-// redact returns entry without its userinfo, for error messages: a URL's userinfo can hold a
-// password. It cuts through the last "@" after the scheme, wherever it is, so a password that
-// holds a "/" can't leave part of itself behind.
-func redact(entry string) string {
-	if i := strings.Index(entry, "://"); i >= 0 {
-		if at := strings.LastIndexByte(entry[i+3:], '@'); at >= 0 {
-			return entry[:i+3] + entry[i+3+at+1:]
-		}
-		return entry
-	}
-	if isSCP(entry) {
-		hostPart, path, _ := strings.Cut(entry, ":")
-		if at := strings.LastIndexByte(hostPart, '@'); at >= 0 {
-			return hostPart[at+1:] + ":" + path
-		}
-	}
-	return entry
 }

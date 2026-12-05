@@ -25,6 +25,7 @@ func TestParseValidConfig(t *testing.T) {
         "git@github.com:me/b.git",
         "~/code/c",
         "/srv/git/d.git/",
+        "/srv/f://g/", // a path: a slash comes before the first colon
       ],
     },
   ],
@@ -41,7 +42,7 @@ func TestParseValidConfig(t *testing.T) {
 
 	want := Config{
 		Sources: []Source{{Name: "mine", Settings: ListSource{Repos: []string{
-			"https://github.com/me/a.git", "git@github.com:me/b.git", "/home/u/code/c", "/srv/git/d.git",
+			"https://github.com/me/a.git", "git@github.com:me/b.git", "/home/u/code/c", "/srv/git/d.git", "/srv/f:/g",
 		}}}},
 		Destinations: []Destination{
 			{Name: "disk", Settings: LocalDestination{Path: "/home/u"}},
@@ -121,6 +122,12 @@ func TestParseErrors(t *testing.T) {
 			`"sources": [{"kind": "list", "name": "s", "repos": ["--upload-pack=touch:x"]}],` + "\n" +
 			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
 			`2:53: sources[0].repos[0]: "--upload-pack=touch:x" starts with -, which git would read as an option`,
+		}},
+		{"scp-style repo with no host", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repos": [":me/a", "me@:a"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:53: sources[0].repos[0]: ":me/a" is a host:path with no host; write host:path, or an absolute path`,
+			`2:62: sources[0].repos[1]: "me@:a" is a host:path with no host; write host:path, or an absolute path`,
 		}},
 		{"syntax error on the last byte", `{"a": }`, []string{
 			`1:7: invalid JSON: missing value after object key`,

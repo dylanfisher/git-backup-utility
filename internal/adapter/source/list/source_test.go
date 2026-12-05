@@ -84,6 +84,7 @@ func TestListRefusesEntriesItCannotName(t *testing.T) {
 		"git@host:../x",
 		"git@host:me/./a",
 		"git@:me/a",
+		":me/a",
 		"git@ho st:me/a",
 		"/",
 		"relative/path",
@@ -94,10 +95,23 @@ func TestListRefusesEntriesItCannotName(t *testing.T) {
 			if err == nil {
 				t.Fatalf("List() = %+v, want an error", got)
 			}
-			if got != nil {
-				t.Errorf("List() repos = %+v, want none with an error", got)
+			if len(got) != 0 {
+				t.Errorf("List() repos = %+v, want none", got)
 			}
 		})
+	}
+}
+
+// The repos returned beside an error are still backed up (record 0004), so one bad entry
+// mustn't take the good ones down with it.
+func TestListReturnsTheGoodEntriesBesideAnError(t *testing.T) {
+	t.Parallel()
+	got, err := list.New("src", []string{"/srv/a", "https://example.invalid/", "git@host:me/b"}).List(t.Context())
+	if err == nil {
+		t.Fatalf("List() = %+v, want an error", got)
+	}
+	if len(got) != 2 || got[0].CloneURL != "/srv/a" || got[1].CloneURL != "git@host:me/b" {
+		t.Errorf("List() repos = %+v, want /srv/a and git@host:me/b", got)
 	}
 }
 
@@ -145,8 +159,9 @@ func TestListRefusesTwoEntriesWithOnePath(t *testing.T) {
 		if strings.Contains(msg, "secret") {
 			t.Errorf("List(%q) error %q shows the userinfo", pair, msg)
 		}
-		if got != nil {
-			t.Errorf("List() repos = %+v, want none with an error", got)
+		// As a run treats two listings of one cache folder, the first is kept.
+		if len(got) != 2 || got[0].CloneURL != "https://other/x/y" || got[1].CloneURL != pair[0] {
+			t.Errorf("List() repos = %+v, want https://other/x/y and %q", got, pair[0])
 		}
 	}
 }

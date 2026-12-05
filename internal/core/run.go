@@ -36,7 +36,7 @@ type RunOptions struct {
 	// Clock dates the archive refs and the summary.
 	Clock clock.Clock
 	// Log receives a line per repo and per failure. A repo is named by its folder,
-	// <host>/<owner>/<name>.git, and a failure by the first line of its error.
+	// <host>/<owner>/<name>.git, and a failure by one line of its error (record 0009).
 	Log *slog.Logger
 	// DryRun lists the sources and reports what the run would fetch and update, as
 	// StatusPlanned, without taking the lock, touching the network beyond the listing, or
@@ -121,7 +121,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 		listed, err := src.List(ctx)
 		sources[si] = SourceResult{Name: src.Name(), Listed: len(listed), Err: err}
 		if err != nil {
-			o.Log.Error("list repos", "source", src.Name(), "err", firstLine(err))
+			o.Log.Error("list repos", "source", src.Name(), "err", logLine(err))
 		}
 		for _, repo := range listed {
 			res := RepoResult{Repo: repo, Sources: []string{src.Name()}, Status: StatusSkipped}
@@ -131,7 +131,7 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 			rel, err := repo.Path()
 			if err != nil {
 				res.Status, res.Err = StatusFailed, err
-				o.Log.Error("repo", "source", src.Name(), "err", firstLine(err))
+				o.Log.Error("repo", "source", src.Name(), "err", logLine(err))
 				repos = append(repos, res)
 				continue
 			}
@@ -149,8 +149,8 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 				}
 				res.Status, res.Err = StatusFailed, fmt.Errorf(
 					"%s from %s clashes with %s from %s, listed first: both back up to one cache folder (letter case aside), so only the first is backed up",
-					rel, withoutUserinfo(repo.CloneURL), first.CachePath, withoutUserinfo(first.Repo.CloneURL))
-				o.Log.Error("repo", "repo", rel, "source", src.Name(), "err", firstLine(res.Err))
+					rel, git.WithoutUserinfo(repo.CloneURL), first.CachePath, git.WithoutUserinfo(first.Repo.CloneURL))
+				o.Log.Error("repo", "repo", rel, "source", src.Name(), "err", logLine(res.Err))
 				repos = append(repos, res)
 				continue
 			}
@@ -229,7 +229,7 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	res.Repo, res.Archived, res.Changed = repo, a.archived, a.changed
 	if err != nil {
 		res.Status, res.Err = StatusFailed, err
-		log.Error("fetch", "err", firstLine(err), "changed", a.changed, "archived", len(a.archived))
+		log.Error("fetch", "err", logLine(err), "changed", a.changed, "archived", len(a.archived))
 		return
 	}
 	res.Status = StatusOK
@@ -241,37 +241,40 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 		dr := &res.Destinations[i]
 		if err := d.Update(ctx, repo, res.CachePath); err != nil {
 			dr.Status, dr.Err = StatusFailed, err
-			log.Error("update destination", "destination", d.Name(), "err", firstLine(err))
+			log.Error("update destination", "destination", d.Name(), "err", logLine(err))
 			continue
 		}
 		dr.Status = StatusOK
 	}
 }
 
-// firstLine returns the first line of err's message. A log line stays one line, without git's
-// multi-line stderr; the run summary carries the whole message.
-func firstLine(err error) string {
-	line, _, _ := strings.Cut(err.Error(), "\n")
+// logLine returns err's message as one line for the log, without git's multi-line stderr; the
+// run summary carries the whole message. It is the first line, except that a git error's stderr
+// is replaced by its last "fatal:" or "error:" line when it has one: git fetch writes
+// "From <url>" first, and the cause after it. The cause can quote the remote as given,
+// password included, so it goes through WithoutUserinfo.
+func logLine(err error) string {
+	msg := err.Error()
+	var ge *git.Error
+	if errors.As(err, &ge) && ge.Stderr != "" {
+		if i := strings.Index(msg, ge.Stderr); i >= 0 {
+			if cause := lastCause(ge.Stderr); cause != "" {
+				return msg[:i] + git.WithoutUserinfo(cause)
+			}
+		}
+	}
+	line, _, _ := strings.Cut(msg, "\n")
 	return line
 }
 
-// withoutUserinfo returns a clone URL without its userinfo, which can hold a password, for
-// error messages. It cuts through the last "@" after the scheme, wherever it is, so a password
-// holding "/" leaves nothing behind. A local path is returned as it is.
-func withoutUserinfo(cloneURL string) string {
-	if i := strings.Index(cloneURL, "://"); i >= 0 {
-		rest := cloneURL[i+3:]
-		if at := strings.LastIndexByte(rest, '@'); at >= 0 {
-			return cloneURL[:i+3] + rest[at+1:]
-		}
-		return cloneURL
-	}
-	// scp-style user@host:path: git's rule is a ':' with no '/' before it.
-	colon, slash := strings.IndexByte(cloneURL, ':'), strings.IndexByte(cloneURL, '/')
-	if colon >= 0 && (slash < 0 || colon < slash) {
-		if at := strings.LastIndexByte(cloneURL[:colon], '@'); at >= 0 {
-			return cloneURL[at+1:]
+// lastCause returns the last line of git's stderr that starts with "fatal:" or "error:", or ""
+// if none does.
+func lastCause(stderr string) string {
+	lines := strings.Split(stderr, "\n")
+	for _, l := range slices.Backward(lines) {
+		if strings.HasPrefix(l, "fatal:") || strings.HasPrefix(l, "error:") {
+			return l
 		}
 	}
-	return cloneURL
+	return ""
 }

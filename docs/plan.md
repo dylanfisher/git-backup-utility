@@ -111,30 +111,8 @@ first review (`DefaultBranch` on a clone with a detached `HEAD`) and passed the 
 Carried from phase 1's reviews, for the briefs of the steps that touch them:
 - Config's `boolean` type and `values.has` were deleted in 1f because nothing used them; the step
   that needs one adds it back (2a or 2b).
-- Stripping userinfo from a URL exists twice (`internal/core`, `source/list`); a third use moves
-  it to `internal/lib`.
 - A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
   branch; 2b's source reports the short name.
-
-From the code review of phase 1 (2026-12-05), not fixed; each needs a builder and a test. The
-first two are fixed before the phase 2 owner check runs a real backup:
-- **A `local` destination sticks when a branch `x` becomes `x/y` (or back).** Its
-  `git fetch --atomic --prune` can't drop `refs/heads/x` and create `refs/heads/x/y` together, so
-  that repo fails on every run. Delete the destination's live refs the cache no longer has, then
-  fetch, as the cache's `clearStaging` does.
-- **A destination loses old commits when the cache was lost first.** Archive refs are made only
-  in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
-  what it overwrites. The destination archives the live refs a fetch would move or delete, or
-  refuses to. Needs an amendment to 0004.
-- **One bad or duplicate entry fails a whole `list` source.** `List` returns `nil, err`; core and
-  the `Source` interface expect the good repos beside the error.
-- **A failed fetch's log line shows only git's `From <url>` line.** The cause is only in the
-  stdout summary; log the last `fatal:` or `error:` line.
-- **Git's rule for scp-style `host:path` is written four times** (`config/source_list.go`,
-  `source/list/name.go`, `lib/git/remote.go`, `core/run.go`), two with `colon > 0` and two with
-  `colon >= 0`. Move one classifier to `internal/lib`. This replaces the userinfo note above.
-- **`gbu init`'s next-step hint doesn't shell-quote the path** and wraps the command in `%q`.
-- **Removing a half-written `gbu init` file has no test** (already in the log).
 
 - [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
@@ -316,3 +294,9 @@ One line per entry, dated, newest last.
 - 2026-12-05: owner ran `/code-review` on phase 1. Doc findings fixed in the same commit (the
   try-it commands, the Command Line Tools version, the README status). Code findings are listed
   under Phase 2, not fixed.
+- 2026-12-05: owner asked why the code review's findings weren't fixed; all seven are now fixed
+  and merged (`3315367` the `local` destination, and the merge after it the rest). Left as known
+  limits: a destination's own archive and a later cache archive for the same ref in the same
+  second with a different commit make the archive fetch refuse (needs a lost cache and a clock
+  that repeats); a failed git command with no `fatal:` or `error:` line logs git's first line
+  without stripping userinfo.

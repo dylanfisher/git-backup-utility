@@ -51,11 +51,14 @@ not TOML or YAML.
   - Paths in the config (a `local` destination's `path`, a path in a `list` source's `repos`)
     must be absolute or start with `~/`. A relative path is an error, because a scheduled run
     starts in a folder the user didn't choose. `~user/` isn't supported. A `repos` entry is a
-    URL when git would read it as one (it has `://`, or a colon before any slash, as in
-    `git@host:path`), and a path otherwise. A URL is kept as written, since git decides what it
+    URL when git would read it as one (a scheme and `://`, or a colon with no slash before
+    it, as in `git@host:path`, or `:path`, which git reads as an empty host), and a path
+    otherwise, so `/srv/a:b` is a path. A URL is kept as written, since git decides what it
     means; a path is cleaned (`/a/b/` becomes `/a/b`).
   - A `repos` entry starting with `-` is an error, whatever follows, because git would read it
     as an option such as `--upload-pack`.
+  - A scp-style entry with no host (`:path`, `user@:path`) is an error: git would run ssh with
+    an empty host, and the `list` source can't name the repo, so every run would fail it.
   - The default file can't name the user's repos or folder, so it holds an empty `sources` and
     `destinations` with one commented-out example entry per kind, and each key's description
     above it. It parses, and fails validation only on the two empty lists, whose errors say to
@@ -94,3 +97,7 @@ Adding a key means one entry in the table; the parser, the default file and the 
 - 2026-12-05: step 1f. Removed the table's way to tell an absent optional key from one set to
   its zero value, and its boolean type: no key used them, and the gate fails on unused code.
   The key that first needs either adds it back.
+- 2026-12-05: phase 1 code review. A `repos` entry is a URL or a path by git's own rule, which
+  config, the `list` source, the run and the git runner now share: a leading colon is scp-style
+  with an empty host, and a `://` after a slash, or after a scheme git doesn't accept, doesn't
+  make a URL. A scp-style entry with no host is an error.

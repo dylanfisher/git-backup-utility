@@ -46,6 +46,9 @@ config asks for it.
 - Two entries of one source that name the same folder, ignoring case, fail the listing and the
   error names both. That catches one repo listed twice (`https://github.com/me/a.git` and
   `git@github.com:me/a`) and two that a case-insensitive disk would merge.
+- An entry that can't be named, or the later of two that name one folder, is left out of the
+  listing and fails it; the other entries are still listed and backed up, the earlier of the
+  two included, as a run keeps the first of two listings of one cache folder.
 
 | Entry | Folder |
 |---|---|
@@ -198,3 +201,5 @@ stores each ref as a file.
   copying branches and tags with a forced, pruning fetch: that fetch lost the old commit when
   the cache was lost and rebuilt in between, and failed on every run once a branch became a
   directory or the reverse.
+- 2026-12-05: phase 1 code review. A `list` entry that can't be named, or that names an earlier
+  entry's folder, no longer takes the source's other entries down with it.
