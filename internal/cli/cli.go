@@ -38,6 +38,10 @@ const (
 // every adapter.
 type Build func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination)
 
+// Credentials turns a loaded config's credentials into a resolver that reads environment
+// variables through env. The entry point supplies it, as it does Build.
+type Credentials func(cfg config.Config, env config.Env) *core.Credentials
+
 // Options is one invocation of gbu. Every field is required.
 type Options struct {
 	// Args are the command-line arguments without the program name.
@@ -52,6 +56,8 @@ type Options struct {
 	Version string
 	// Build makes the run's sources and destinations from the config.
 	Build Build
+	// Credentials makes the resolver for the config's credentials.
+	Credentials Credentials
 }
 
 // command is one subcommand. run gets the arguments after the command's name.

@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/command"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/env"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/file"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/github"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/list"
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
@@ -35,7 +38,28 @@ func main() {
 func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
+		Credentials: credentials,
 	})
+}
+
+// credentials makes one credential source per configured credential, reading environment
+// variables through e. A settings type with no case here is a kind added to config without
+// its adapter, a programming error.
+func credentials(cfg config.Config, e config.Env) *core.Credentials {
+	srcs := map[string]core.CredentialSource{}
+	for _, c := range cfg.Credentials {
+		switch set := c.Settings.(type) {
+		case config.EnvCredential:
+			srcs[c.Name] = env.New(set.Variable, e.Getenv)
+		case config.FileCredential:
+			srcs[c.Name] = file.New(set.Path)
+		case config.CommandCredential:
+			srcs[c.Name] = command.New(set.Command)
+		default:
+			panic(fmt.Sprintf("gbu: no adapter for credential %s's settings %T", c.Name, set))
+		}
+	}
+	return core.NewCredentials(srcs)
 }
 
 // build makes one adapter per configured source and destination. A settings type with no case
@@ -84,11 +108,10 @@ func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, [
 // instead of blocking every scheduled run after it.
 const apiTimeout = 5 * time.Minute
 
-// unresolved returns a token getter for a credential gbu can't read yet: named credentials
-// and their sources are not part of this build, so a github source fails its listing with an
-// error that names the credential.
+// unresolved returns a token getter that fails: build doesn't receive the credential
+// resolver, so a github source fails its listing with an error that names the credential.
 func unresolved(name string) func(context.Context) (string, error) {
 	return func(context.Context) (string, error) {
-		return "", fmt.Errorf("credential %q can't be read: this build of gbu has no credential sources", name)
+		return "", fmt.Errorf("credential %q isn't passed to github sources yet", name)
 	}
 }

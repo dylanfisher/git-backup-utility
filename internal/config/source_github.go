@@ -30,6 +30,9 @@ type GitHubSource struct {
 
 func (GitHubSource) isSourceSettings() {}
 
+// credentialKey is the github kind's key that names its credential.
+const credentialKey = "credential"
+
 // ownerAffiliation is the affiliation for repos the token's user owns, and the default.
 const ownerAffiliation = "owner"
 
@@ -43,10 +46,10 @@ func init() {
 		exampleName: "my-github",
 		keys: []key{
 			{
-				name:     "credential",
+				name:     credentialKey,
 				typ:      text{},
 				required: true,
-				example:  "github-token",
+				example:  exampleGitHubCredential,
 				doc: "The name of the credential that holds the GitHub token. A read-only, " +
 					"fine-grained token with an expiry is safest; gbu warns when a token can " +
 					"write or expires within 14 days.",
@@ -89,7 +92,7 @@ func init() {
 		},
 		build: func(v values) SourceSettings {
 			return GitHubSource{
-				Credential:   v.str("credential"),
+				Credential:   v.str(credentialKey),
 				Affiliations: v.strs("affiliations"),
 				Owners:       v.strs("owners"),
 				Include:      v.strs("include"),

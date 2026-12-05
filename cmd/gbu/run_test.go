@@ -141,6 +141,7 @@ func TestRunCanceledFails(t *testing.T) {
 			srcs, dsts := build(cfg, g, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts
 		},
+		Credentials: credentials,
 	})
 
 	if code != cli.ExitFailed {
