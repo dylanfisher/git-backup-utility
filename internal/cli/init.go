@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 )
@@ -46,10 +47,25 @@ func runInit(_ context.Context, o Options, args []string) int {
 	}
 	run := "gbu run"
 	if *cfgFlag != "" {
-		run += " --config " + path
+		run += " --config " + shellQuote(path)
 	}
-	// A dry run reads only the config and the listing, so it can't promise more than a list.
+	// Each command on its own line, so it can be copied into a shell as it is. A dry run reads
+	// only the config and the listing, so it can't promise more than a list.
 	return write(o.Stderr, o.Stdout, fmt.Sprintf(
-		"Wrote %s.\nEdit it to add at least one source and one destination, then run %q to list what it would back up and %q to back up.\n",
-		path, run+" --dry-run", run), ExitOK)
+		"Wrote %s.\nEdit it to add at least one source and one destination. Then, to list what it would back up:\n  %s --dry-run\nand to back up:\n  %s\n",
+		path, run, run), ExitOK)
+}
+
+// shellQuote returns s as one word for a POSIX shell: as it is when every byte is one no shell
+// treats specially, and otherwise in single quotes, with each ' written as '\”.
+func shellQuote(s string) string {
+	safe := s != ""
+	for i := 0; i < len(s) && safe; i++ {
+		c := s[i]
+		safe = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("@%+=:,./_-", c) >= 0
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

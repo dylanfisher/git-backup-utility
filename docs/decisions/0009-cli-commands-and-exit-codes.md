@@ -23,7 +23,8 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
   creating its folder with mode 0700 and the file with 0600. It never overwrites a file: the
   error names the path, or says the path is a folder, and the command exits 1. A write that
   fails partway removes the partial file, so the next `init` isn't refused. It prints where it
-  wrote and the next commands to run.
+  wrote and the next commands to run, each on its own line, with a `--config` path
+  single-quoted for a shell when it holds anything but letters, digits and `@%+=:,./_-`.
 - `run` loads the config, prints every config error (`file:line:col: message`, one per line)
   and exits without running when there is any. It starts git, checking its version, and calls
   the run ([0004](0004-run-and-mirror-cache.md)) with the cache in `<data folder>/mirrors` and
@@ -122,3 +123,5 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 
 - 2026-12-05: phase 1 code review. A failure's log line carries git's last `fatal:` or `error:`
   line instead of its first, which for `git fetch` is always `From <url>`.
+- 2026-12-05: phase 1 code review. `init` prints each next command on its own line, quoted for a
+  shell, so it can be copied as it is.

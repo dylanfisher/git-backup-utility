@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,8 +100,48 @@ func TestInitWritesDefaultFile(t *testing.T) {
 		}
 	}
 	// A dry run reads nothing beyond the config, so the advice doesn't promise it checks more.
-	if !strings.Contains(res.stdout, `"gbu run --dry-run" to list what it would back up`) {
+	if !strings.Contains(res.stdout, "to list what it would back up:\n  gbu run --dry-run\n") {
 		t.Errorf("stdout = %q, want what to do next", res.stdout)
+	}
+}
+
+// The commands init suggests are copied into a shell, so a --config path is quoted for one.
+func TestInitSuggestsCommandsAShellRuns(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"plain.json", "my config.json", `it's "a" \ $HOME.json`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHome(t)
+			path := filepath.Join(t.TempDir(), name)
+
+			res := h.gbu("init", "--config", path)
+			if res.code != cli.ExitOK {
+				t.Fatalf("exit = %d, stderr %s", res.code, res.stderr)
+			}
+			var cmds []string
+			for line := range strings.Lines(res.stdout) {
+				if cmd, ok := strings.CutPrefix(line, "  gbu "); ok {
+					cmds = append(cmds, strings.TrimSuffix(cmd, "\n"))
+				}
+			}
+			want := [][]string{{"run", "--config", path, "--dry-run"}, {"run", "--config", path}}
+			if len(cmds) != len(want) {
+				t.Fatalf("stdout = %q, want %d commands on their own lines", res.stdout, len(want))
+			}
+			for i, cmd := range cmds {
+				// printf prints each argument the shell passes on its own line.
+				out, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", `printf '%s\n' `+cmd).Output()
+				if err != nil {
+					t.Fatalf("sh -c %q: %v", cmd, err)
+				}
+				if got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); !slices.Equal(got, want[i]) {
+					t.Errorf("the shell reads %q as %q, want %q", cmd, got, want[i])
+				}
+			}
+			if name == "plain.json" && !strings.Contains(res.stdout, "--config "+path+" ") {
+				t.Errorf("stdout = %q, want a path that needs no quotes left bare", res.stdout)
+			}
+		})
 	}
 }
 
