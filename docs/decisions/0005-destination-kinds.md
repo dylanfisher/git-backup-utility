@@ -16,6 +16,27 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   from, and an interrupted run leaves it consistent. The root folder must already exist: gbu
   creates repos inside it but never the root, so an unmounted share is an error, not a backup
   written to the local disk under the mount point.
+  - A repo lives at `<root>/<host>/<owner>/<name>.git` ([0004](0004-run-and-mirror-cache.md)
+    says how a `list` repo is named). gbu creates the folders below the root one level at a
+    time, never the root, and runs `git init --bare` on every update: that leaves an existing
+    repo's refs alone and repairs one whose first init was interrupted. Each repo uses the
+    `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`, so
+    git never repacks a copy on a slow share in the middle of a run, and
+    `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose objects.
+  - The fetch uses forced refspecs for `refs/heads/*`, `refs/tags/*` and `refs/gbu/archive/*`,
+    with `--prune`, so a branch deleted upstream leaves `refs/heads/` while its archived copy
+    stays. `HEAD` then points at the repo's default branch, or stays as it was when the source
+    reported none.
+  - A fetch interrupted while it copies objects, which is nearly all of its time, changes no
+    ref. git writes refs only once every object is in, and may write them one at a time, so an
+    interruption in that last step can leave some refs updated and others not; every one of
+    them points at objects that are present, and the next run finishes the job. A git killed
+    after ignoring SIGTERM ([0007](0007-running-git.md)) can leave a `.lock` file, which fails
+    that repo's later updates at this destination with git's message naming it; gbu doesn't
+    delete it, since it can't tell a stale lock from one a person's git holds.
+  - Folders under the root that are symlinks are followed: only a person makes them. On
+    Linux an unmounted share usually leaves its empty mount point behind, so point the root at
+    a folder inside the share rather than at the mount point itself.
 - **`git`** — `git push --prune` to a URL built from a template, such as
   `ssh://nas/volume1/backups/{owner}/{name}.git` or a Gitea or GitLab URL. This covers a NAS with
   git over SSH, and other git hosts. In v1 the target repo must already exist, or be creatable
@@ -68,3 +89,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   `+refs/*:refs/*` and `push --mirror`; the `local` root must exist; S3 refs are one generated
   `packed-refs` object; added the rename rule per kind. Owner: "update based on your
   recommendation and best judgement".
+- 2026-12-05: step 1e. Recorded how `local` lays out, creates and configures its repos, what an
+  interrupted fetch leaves, stale lock files, symlinks and the mount-point caveat.
