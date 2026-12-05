@@ -1,0 +1,61 @@
+// Package core holds gbu's domain types and the interfaces its backends implement. It does no
+// I/O of its own.
+package core
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+)
+
+// Repo is one repository as a source reports it.
+type Repo struct {
+	// ID is the host's stable ID for the repo, which survives a rename. Empty when the host has
+	// none, as for a plain git URL.
+	ID string
+	// Host, Owner and Name place the repo in the cache and in destinations. They come from
+	// outside gbu (URLs, host APIs), so Path checks them before they become a path.
+	Host  string
+	Owner string
+	// Name is the repo's name without a ".git" suffix; Path adds one.
+	Name string
+	// CloneURL is what the cache fetches from: a URL or a local path.
+	CloneURL string
+	// DefaultBranch is the short branch name the cache's HEAD points at, such as "main".
+	DefaultBranch string
+	// Fork, Archived and Private are the host's flags for the repo. Sources that don't know
+	// them leave them false.
+	Fork     bool
+	Archived bool
+	Private  bool
+}
+
+// Path returns the repo's path relative to the cache root and to a destination's root:
+// <host>/<owner>/<name>.git. It fails if any of the three is empty, "." or "..", or holds a
+// slash, a backslash or a NUL byte, so the result can never point outside the root it is
+// joined to.
+func (r Repo) Path() (string, error) {
+	parts := []struct{ field, value string }{{"host", r.Host}, {"owner", r.Owner}, {"name", r.Name}}
+	for _, p := range parts {
+		if err := checkPathPart(p.value); err != nil {
+			return "", fmt.Errorf("repo %s %q: %w", p.field, p.value, err)
+		}
+	}
+	return filepath.Join(r.Host, r.Owner, r.Name+".git"), nil
+}
+
+// checkPathPart rejects a value that would not be exactly one directory level. Backslash is
+// refused too, because it separates paths on Windows and a name holding one is never meant as
+// a single directory.
+func checkPathPart(s string) error {
+	switch {
+	case s == "":
+		return errors.New("is empty")
+	case s == "." || s == "..":
+		return errors.New("is a relative directory")
+	case strings.ContainsAny(s, "/\\\x00"):
+		return errors.New("contains a slash, backslash or NUL byte")
+	}
+	return nil
+}
