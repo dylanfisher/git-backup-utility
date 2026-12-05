@@ -34,6 +34,17 @@ builder makes under them follow the "let the run decide" rule in agent-rules.md.
 
 - **Before the owner check in phase 2:** create the read-only token and the 1Password item that
   `.env.example` names. Steps 2a–2d don't need it; their tests use fakes.
+- **After phase 1:** try it. `./scripts/dev init`, add a `list` source and a `local` destination
+  to the config, `./scripts/dev run --dry-run`, then `./scripts/dev run` (owner-run: it writes a
+  real backup, AGENTS.md).
+- **On mbp2015** (unreachable over ssh during phase 1): confirm `git fetch --atomic` works on its
+  git 2.37.1. gbu requires git 2.32 and passes `--atomic` (documented from 2.31) on every fetch.
+- **Choices made in phase 1, the owner can overrule** (each is in the record named): git 2.32.0
+  minimum, so macOS 12 with Command Line Tools older than 14 must update them (0007); ssh can't
+  prompt, so a key with a passphrase needs an agent (0007); a 2-hour deadline per git command and
+  exit code 3 for "another run is in progress" (0009); `concurrency` capped at 64, relative paths
+  in the config refused (0006); cache and destination folders named `<host>/<owner>/<name>.git`
+  with `%2F` for nested paths, so a local path becomes a long folder name (0004).
 - **After each phase:** push `main`, so CI runs the gate on Linux. Until the Linux owner check in
   phase 3, CI is the only place the Linux build and tests run.
 
@@ -42,19 +53,19 @@ builder makes under them follow the "let the run decide" rule in agent-rules.md.
 A walking skeleton with no network: a `list` source of git URLs or paths (gbu's "any git repo"
 from day one), the mirror cache, and the `local` destination.
 
-- [ ] **1a ∥ Core types and fakes.** `internal/core`: `Repo` (stable ID, host, owner, name, clone
+- [x] `bbfc09a` **1a ∥ Core types and fakes.** `internal/core`: `Repo` (stable ID, host, owner, name, clone
       URL, default branch, flags), and the `Source` and `Destination` interfaces, with fakes for
       each in `internal/core/coretest`. `Clock` and its fake go in `internal/lib`, where map.md
       puts the clock. Records: 0002, 0004. Verify: the fakes satisfy the interfaces at compile
       time, and their own behavior has tests.
-- [ ] **1b ∥ Git runner.** `internal/lib/git`: the one helper that runs git (environment, the
+- [x] `cf8b2e4` **1b ∥ Git runner.** `internal/lib/git`: the one helper that runs git (environment, the
       user's git config kept out, deadline, stderr in errors, version check), plus the operations
       the cache needs: init a bare repo with the settings it is given, fetch with refspecs, list
       refs, a ref transaction (`update-ref --stdin`), set `HEAD`, read a remote's default branch,
       ancestry check. A canceled context kills the child. Records: 0004, 0007. Verify: tests
       against real repos in `t.TempDir()`, including an operation that times out, and a
       `url.insteadOf` rule in a stand-in global config that doesn't change where a fetch goes.
-- [ ] **1c ∥ Config.** `internal/config`: the key table, the comment and trailing-comma scanner,
+- [x] `6f7b861` **1c ∥ Config.** `internal/config`: the key table, the comment and trailing-comma scanner,
       validation that reports every error with a line number, XDG paths, the default file
       generated from the table. Keys only for what phase 1 needs: `sources` (kind `list`),
       `destinations` (kind `local`), `concurrency`. The table is split into one file per source
@@ -62,7 +73,7 @@ from day one), the mirror cache, and the `local` destination.
       would otherwise all edit one file. Records: 0006. Verify: table-driven tests for
       the scanner, errors with line numbers, and a default file that round-trips through the
       parser.
-- [ ] **1d Mirror cache and run engine** (after 1a, 1b). `internal/core`: the staged fetch and the
+- [x] `41dddaf` **1d Mirror cache and run engine** (after 1a, 1b). `internal/core`: the staged fetch and the
       one ref transaction that archives and updates, `HEAD` set to the default branch, the run
       (list, fetch with a concurrency limit, update destinations), per-repo error isolation, a run
       summary, the `flock` lock, and a canceled context stopping the run. Records: 0004. Verify:
@@ -72,13 +83,13 @@ from day one), the mirror cache, and the `local` destination.
       commit; one repo failing still backs up the others and makes the run fail; a second run
       while the lock is held exits with a message; a lock file left behind by a dead process
       doesn't block the next run.
-- [ ] **1e ∥ `list` source and `local` destination** (after 1a, 1b).
+- [x] `04c0410` **1e ∥ `list` source and `local` destination** (after 1a, 1b).
       `internal/adapter/source/list` (the default branch comes from the remote's `HEAD`) and
       `internal/adapter/dest/local`. Records: 0004, 0005. Verify: a destination repo is clonable,
       checks out the source's default branch, and holds the archived refs but nothing under
       `refs/gbu/incoming/`; an interrupted fetch leaves the destination at its previous refs; a
       destination root that doesn't exist is an error, and nothing is created in its place.
-- [ ] **1f CLI** (after 1c, 1d, 1e). `internal/cli`: `gbu init`, `gbu run [--dry-run]`,
+- [x] `9fdc754` **1f CLI** (after 1c, 1d, 1e). `internal/cli`: `gbu init`, `gbu run [--dry-run]`,
       `gbu version`, exit codes, `log/slog` to stderr, SIGINT and SIGTERM canceling the run's
       context. `cmd/gbu` wiring. Verify: an end-to-end test
       drives `run()` with a config pointing at temp repos and a temp destination, runs it twice
@@ -87,9 +98,22 @@ from day one), the mirror cache, and the `local` destination.
       phase's packages, the gate's deadcode step would fail every earlier step.
 
 **Gate:** `./scripts/check`, plus the end-to-end test in 1f.
-**Result:** —
+**Result:** 2026-12-05, version 0.1.10. `gbu init`, `gbu run [--dry-run]` and `gbu version` back up a
+`list` of git URLs or paths to a `local` folder through the mirror cache; a force-push or a deleted
+branch leaves the old commit under `refs/gbu/archive/` in the cache and at the destination. 150
+test functions, gate clean with the strict `surface` step. Every step was reviewed; 1b failed its
+first review (`DefaultBranch` on a clone with a detached `HEAD`) and passed the second. New record:
+0009; 0004–0007 amended by the steps.
 
 ## Phase 2 — Back up GitHub
+
+Carried from phase 1's reviews, for the briefs of the steps that touch them:
+- Config's `boolean` type and `values.has` were deleted in 1f because nothing used them; the step
+  that needs one adds it back (2a or 2b).
+- Stripping userinfo from a URL exists twice (`internal/core`, `source/list`); a third use moves
+  it to `internal/lib`.
+- A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
+  branch; 2b's source reports the short name.
 
 - [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
@@ -244,6 +268,8 @@ Not planned yet; the owner picks from here.
 - Client-side encryption for `s3` (an open question in 0005).
 - A container image for NAS users (0002), and a Homebrew tap.
 - SFTP and rsync destinations.
+- A cache on a case-insensitive disk (the macOS default) can't hold two refs that differ only in
+  case: that repo's fetch fails on every run (0004, open item). The `reftable` format would fix it.
 
 ## Log
 
@@ -258,3 +284,11 @@ One line per entry, dated, newest last.
 - 2026-12-05: phase 1 started. The gate's `surface` step fails code `main` doesn't reach yet, which
   is every step before 1f. Owner chose "Pending list": `scripts/surface-pending` excuses those
   paths until 1f deletes it.
+- 2026-12-05: owner, mid-run: "use best judgement moving forward, fully autonomous. dont prompt the
+  human". Choices from then on are in the records and under Waiting on the owner.
+- 2026-12-05: phase 1 done, 1a–1f merged, `scripts/surface-pending` deleted in 1f. Fetches are
+  atomic and a `local` destination never prunes or rewrites archive refs (both from reviews).
+- 2026-12-05: review findings not fixed: git's stdout and stderr are buffered without a bound (no
+  practical failure shown); folder names differing only in Unicode normalization can share a
+  folder on APFS (needs golang.org/x/text); a URL with and without its default port is backed up
+  twice; removing a half-written `gbu init` file has no test (needs a seam over file writes).
