@@ -84,7 +84,9 @@ would otherwise be lost.
 - The timestamp reads `20261205T090000Z`: a valid ref component that sorts by time as text. Each
   transaction archives into a directory no earlier one used: a second one in the same second
   takes `20261205T090000Z-001`, then `-002`. So no archive ref can collide with an older one,
-  by name or as a file where git needs a directory.
+  by name or as a file where git needs a directory. The suffix is three digits; past 999 in
+  one second it grows to four (`-1000`), which stays unique but sorts before `-999`. That takes
+  a thousand archiving runs of one repo within one second.
 - Only a branch's fast-forward (`merge-base --is-ancestor`) counts as keeping the old commit. A
   moved tag is always archived: its old target may be a tag object, a tree or a blob, which no
   ancestry check covers. A branch whose ancestry can't be checked counts as rewritten. An extra
@@ -114,7 +116,8 @@ default), then brings each destination up to date from the cache.
   directory. The second run exits with a message. The OS drops the lock when the process ends,
   however it ends, so a crash or a power cut can't block later runs. The lock file stays on
   disk after a run: deleting it would let a run that opened it just before lock a file the next
-  run can't see.
+  run can't see. A panic in a source or destination ends the process, and the OS drops the lock
+  with it.
 - SIGINT and SIGTERM cancel the run. gbu starts no new repo or destination, kills its git
   children, and records the repos that finished; the rest are marked skipped, or failed if they
   were in flight. A run canceled with any step unfinished counts as canceled and fails, even
@@ -146,6 +149,12 @@ The cache takes up local disk roughly equal to every repo's full history. Destin
 the archived refs as ordinary refs, so every copy keeps rewritten history too. Restoring a branch
 as it was before a force-push is `git branch <name> refs/gbu/archive/<when>/refs/heads/<name>`.
 
+Open: on a case-insensitive disk (the macOS default), a remote with two refs that differ only
+in letter case, such as `refs/heads/Fix` and `refs/heads/fix`, fails its fetch on every run.
+The failure is loud, in the summary and the exit code, but that repo is not backed up until
+the cache moves to a case-sensitive volume. It is a limit of the `files` ref format, which
+stores each ref as a file.
+
 ## Amendments
 
 - 2026-12-05: review before phase 1. The fetch is staged and applied in one ref transaction (it
@@ -164,3 +173,8 @@ as it was before a force-push is `git branch <name> refs/gbu/archive/<when>/refs
   transaction for a branch replaced by a directory, one worker per repo from fetch to
   destinations, duplicate repos fetched once, destinations skipped after a failed fetch, the
   dry run, and the lock file left on disk.
+- 2026-12-05: step 1d review. Staging is emptied before each fetch, now that fetches are
+  atomic. A run canceled with work unfinished fails. A listing that clashes with an earlier one
+  at the same cache path, by clone URL or by letter case only, fails instead of being dropped.
+  Noted what happens past 999 archives in one second, that a panic drops the lock, and the open
+  item for refs that differ only in case on a case-insensitive disk.
