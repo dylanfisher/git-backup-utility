@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,34 @@ func TestRunWithMissingSourceRepoBacksUpTheOthers(t *testing.T) {
 	failed := h.relPath(missing) + ": failed: "
 	if !strings.Contains(res.stdout, failed) || !strings.Contains(res.stdout, "does not appear to be a git repository") {
 		t.Errorf("stdout doesn't say %q and why:\n%s", failed, res.stdout)
+	}
+}
+
+// A github source in the config is built, and its listing fails with an error naming its
+// credential while the other sources are backed up. It makes no request: the token is asked
+// for first.
+func TestRunWithGitHubSourceNamesItsCredential(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	src := h.newSource()
+	h.writeFile(h.config, []byte(`{
+  "sources": [
+    {"kind": "github", "name": "gh", "credential": "my-token"},
+    {"kind": "list", "name": "mine", "repos": ["`+src.Dir+`"]},
+  ],
+  "destinations": [{"kind": "local", "name": "disk", "path": "`+h.dest+`"}],
+}`))
+
+	res := h.gbu("run", "--dry-run")
+
+	if res.code != cli.ExitFailed {
+		t.Errorf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", res.code, cli.ExitFailed, res.stdout, res.stderr)
+	}
+	if !strings.Contains(res.stdout, `source gh: failed after 0 repos: github source gh: credential "my-token"`) {
+		t.Errorf("stdout doesn't name the github source's credential:\n%s", res.stdout)
+	}
+	if !strings.Contains(res.stdout, "would back up "+h.relPath(src.Dir)) {
+		t.Errorf("stdout doesn't list the other source's repo:\n%s", res.stdout)
 	}
 }
 
@@ -108,8 +137,8 @@ func TestRunCanceledFails(t *testing.T) {
 
 	code := cli.Main(ctx, cli.Options{
 		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: version,
-		Build: func(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination) {
-			srcs, dsts := build(cfg, g)
+		Build: func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
+			srcs, dsts := build(cfg, g, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts
 		},
 	})

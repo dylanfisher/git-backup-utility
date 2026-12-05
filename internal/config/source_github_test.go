@@ -62,16 +62,26 @@ func TestParseGitHubSourceErrors(t *testing.T) {
 		name, extra, want string
 	}{
 		{"missing credential", `"wikis": true`, `sources[0]: missing required key "credential"`},
-		{"unknown affiliation", `"credential": "t", "affiliations": ["member"]`,
-			`sources[0].affiliations[0]: "member" isn't one of: collaborator, organization_member, owner`},
-		{"empty affiliations", `"credential": "t", "affiliations": []`,
-			`sources[0].affiliations: is empty; add at least one affiliation`},
-		{"boolean as a string", `"credential": "t", "forks": "no"`,
-			`sources[0].forks: want true or false, got a string`},
-		{"bad glob", `"credential": "t", "include": ["me/[a"]`,
-			`sources[0].include[0]: "me/[a" isn't a valid glob`},
-		{"glob without a slash", `"credential": "t", "exclude": ["scratch"]`,
-			`sources[0].exclude[0]: "scratch" has no /; globs match owner/name, such as */scratch`},
+		{
+			"unknown affiliation", `"credential": "t", "affiliations": ["member"]`,
+			`sources[0].affiliations[0]: "member" isn't one of: collaborator, organization_member, owner`,
+		},
+		{
+			"empty affiliations", `"credential": "t", "affiliations": []`,
+			`sources[0].affiliations: is empty; add at least one affiliation`,
+		},
+		{
+			"boolean as a string", `"credential": "t", "forks": "no"`,
+			`sources[0].forks: want true or false, got a string`,
+		},
+		{
+			"bad glob", `"credential": "t", "include": ["me/[a"]`,
+			`sources[0].include[0]: "me/[a" isn't a valid glob`,
+		},
+		{
+			"glob without a slash", `"credential": "t", "exclude": ["scratch"]`,
+			`sources[0].exclude[0]: "scratch" has no /; globs match owner/name, such as */scratch`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

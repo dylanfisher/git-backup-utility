@@ -5,9 +5,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/github"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/list"
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
@@ -36,10 +40,28 @@ func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.W
 
 // build makes one adapter per configured source and destination. A settings type with no case
 // here is a kind added to config without its adapter, a programming error.
-func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination) {
+func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
 	var sources []core.Source
 	for _, s := range cfg.Sources {
 		switch set := s.Settings.(type) {
+		case config.GitHubSource:
+			sources = append(sources, github.New(github.Options{
+				Name:         s.Name,
+				Credential:   set.Credential,
+				Token:        unresolved(set.Credential),
+				APIURL:       github.APIURL,
+				Client:       &http.Client{Timeout: apiTimeout},
+				Clock:        clock.Real{},
+				Log:          log,
+				Affiliations: set.Affiliations,
+				Owners:       set.Owners,
+				Include:      set.Include,
+				Exclude:      set.Exclude,
+				Forks:        set.Forks,
+				Archived:     set.Archived,
+				Private:      set.Private,
+				Wikis:        set.Wikis,
+			}))
 		case config.ListSource:
 			sources = append(sources, list.New(s.Name, set.Repos))
 		default:
@@ -56,4 +78,17 @@ func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
 		}
 	}
 	return sources, dests
+}
+
+// apiTimeout bounds each request to a host's API, so a hung connection fails the listing
+// instead of blocking every scheduled run after it.
+const apiTimeout = 5 * time.Minute
+
+// unresolved returns a token getter for a credential gbu can't read yet: named credentials
+// and their sources are not part of this build, so a github source fails its listing with an
+// error that names the credential.
+func unresolved(name string) func(context.Context) (string, error) {
+	return func(context.Context) (string, error) {
+		return "", fmt.Errorf("credential %q can't be read: this build of gbu has no credential sources", name)
+	}
 }

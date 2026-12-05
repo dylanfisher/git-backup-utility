@@ -30,7 +30,11 @@ type GitHubSource struct {
 
 func (GitHubSource) isSourceSettings() {}
 
+// ownerAffiliation is the affiliation for repos the token's user owns, and the default.
+const ownerAffiliation = "owner"
+
 func init() {
+	globs := list{item: glob{}, noun: "glob"}
 	globDoc := " Each glob matches owner/name, ignoring case, as in you/* or */dotfiles; * " +
 		"doesn't match a /."
 	sources.register(kind[SourceSettings]{
@@ -42,16 +46,18 @@ func init() {
 				name:     "credential",
 				typ:      text{},
 				required: true,
-				example:  "github",
+				example:  "github-token",
 				doc: "The name of the credential that holds the GitHub token. A read-only, " +
 					"fine-grained token with an expiry is safest; gbu warns when a token can " +
 					"write or expires within 14 days.",
 			},
 			{
 				name: "affiliations",
-				typ: list{item: oneOf{choices: []string{"collaborator", "organization_member", "owner"}},
-					noun: "affiliation"},
-				def: []string{"owner"},
+				typ: list{
+					item: oneOf{choices: []string{"collaborator", "organization_member", ownerAffiliation}},
+					noun: "affiliation",
+				},
+				def: []string{ownerAffiliation},
 				doc: "Which repos to list: \"owner\" (yours), \"collaborator\" (others' repos you " +
 					"were added to), \"organization_member\" (repos of your organizations).",
 			},
@@ -62,12 +68,12 @@ func init() {
 			},
 			{
 				name: "include",
-				typ:  list{item: glob{}, noun: "glob"},
+				typ:  globs,
 				doc:  "Keep only repos that match one of these globs. Absent keeps every repo." + globDoc,
 			},
 			{
 				name: "exclude",
-				typ:  list{item: glob{}, noun: "glob"},
+				typ:  globs,
 				doc:  "Leave out repos that match one of these globs, after include." + globDoc,
 			},
 			{name: "forks", typ: boolean{}, def: true, doc: "Back up forks."},

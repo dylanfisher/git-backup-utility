@@ -53,9 +53,9 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
-	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git)
-	opts.Concurrency = cfg.Concurrency
 	opts.Log = slog.New(slog.NewTextHandler(o.Stderr, nil))
+	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git, opts.Log)
+	opts.Concurrency = cfg.Concurrency
 	if !opts.DryRun {
 		// The cache holds private repos' contents and the state folder will hold their names, so
 		// both are the user's alone. Folders that exist keep their mode: the user chose it.

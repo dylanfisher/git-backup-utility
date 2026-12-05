@@ -45,7 +45,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 	want := Config{
 		Sources: []Source{
 			{Name: "my-github", Settings: GitHubSource{
-				Credential: "github", Affiliations: []string{"owner"},
+				Credential: "github-token", Affiliations: []string{"owner"},
 				Forks: true, Archived: true, Private: true, Wikis: true,
 			}},
 			{Name: "my-repos", Settings: ListSource{Repos: []string{
