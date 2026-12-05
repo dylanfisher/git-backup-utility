@@ -19,8 +19,11 @@ esac
 
 # Locally the formatter fixes files instead of reporting them: a report costs a round trip and
 # teaches nothing. CI only checks, because CI must never rewrite the tree it is testing.
-format_mode=--write
-[ -n "${CI:-}" ] && format_mode=--check
+format_mode=""
+[ -n "${CI:-}" ] && format_mode=--diff
+
+# Dev tools are pinned in their own module, so their dependencies stay out of go.mod.
+tool() { go tool -modfile=tools/go.mod "$@"; }
 
 failures=()
 
@@ -30,9 +33,6 @@ run() {
   printf '\n\033[1m▸ %s\033[0m\n' "$name"
   if ! "$@"; then failures+=("$name"); fi
 }
-
-# Setup-time steps and the todo() placeholder. Deleted, with this line, once the project is set up.
-[ -e scripts/scaffold-check ] && source scripts/scaffold-check
 
 # AGENTS.md is the highest-leverage file in the repo and the easiest to let rot.
 # The limit is in words, not lines: a line cap is met by packing a rule onto one
@@ -83,17 +83,34 @@ run links bash -c '
   echo "all relative links resolve"
 '
 
-run format    todo "npx prettier $format_mode ."
-run lint      todo "npx eslint ."
-run typecheck todo "npx tsc --noEmit"   # delete this step entirely if the language is untyped
-run arch      todo "npx depcruise --validate"   # or ./scripts/arch — see the Tiers table in docs/map.md
-# Principles 1 and 3 by tool: a literal or block defined in more than one place, and
-# public API nothing outside its module calls. Delete a step the project declines.
-run dupes     todo "npx jscpd --exit-code 1 src"
-run surface   todo "npx knip"
+# shellcheck disable=SC2086 # empty locally, one flag under CI
+run format    tool golangci-lint fmt $format_mode ./...
+run lint      tool golangci-lint run --disable dupl,goconst ./...
+run typecheck go vet ./...
+# A file at the cap costs a split on every change; the warning says to split while it's cheap.
+run lines bash -c '
+  cap=500 warn=350 bad=""
+  for f in $(git ls-files --cached --others --exclude-standard "*.go"); do
+    [ -e "$f" ] || continue
+    n=$(wc -l < "$f" | tr -d " ")
+    if [ "$n" -gt "$cap" ]; then bad="$bad $f($n)"
+    elif [ "$n" -gt "$warn" ]; then printf "\033[33m! %s is %s lines (cap %s): split it while it is cheap\033[0m\n" "$f" "$n" "$cap"; fi
+  done
+  if [ -n "$bad" ]; then echo "over $cap lines:$bad" >&2; exit 1; fi
+  echo "every Go file under $cap lines"
+'
+run arch      ./scripts/arch
+# Principles 1 and 3 by tool: a literal or block defined in more than one place (dupl, goconst),
+# and exported API nothing reaches from main (deadcode). coretest holds fakes only tests use.
+run dupes     tool golangci-lint run --enable-only dupl,goconst ./...
+run surface   bash -c '
+  out=$(go tool -modfile=tools/go.mod deadcode ./... | grep -v "/internal/core/coretest/" || true)
+  if [ -n "$out" ]; then echo "$out" >&2; echo "unreachable from main: use it or delete it" >&2; exit 1; fi
+  echo "nothing unreachable"
+'
 # The limit is about three times the suite's normal run: a hang fails loudly with a stack dump
 # instead of sitting silent. Raise it only with a measured reason.
-$static || run test ./scripts/watchdog 600 ./scripts/test
+$static || run test ./scripts/watchdog 120 ./scripts/test
 
 if [ ${#failures[@]} -gt 0 ]; then
   printf '\n\033[31m✗ failed: %s\033[0m\n' "${failures[*]}" >&2

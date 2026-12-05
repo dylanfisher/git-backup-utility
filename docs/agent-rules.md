@@ -10,11 +10,11 @@ and write down why when a rule comes from something that went wrong.
 
 | Setting | This project |
 |---|---|
-| Integration branch: where finished work lands | {{`main`}} |
-| Builders running at once | {{3}} |
-| Review | {{a fresh reviewer for every build}} |
-| Plan and progress log | {{`docs/plan.md`, committed}} |
-| Models | {{builders that change several files: the strongest model; everyone else: the default}} |
+| Integration branch: where finished work lands | `main` |
+| Builders running at once | 3 |
+| Review | Scaled to the change: see [Reviewers](#reviewers) |
+| Plan and progress log | `docs/plan.md`, committed. It says how to start the next step and what stops a run |
+| Models | Opus for a builder whose step changes several files; the default (Sonnet) for reviews, fixes, searches and checks. The owner's CLAUDE.md wins if it differs |
 
 ## Plans
 
@@ -31,8 +31,11 @@ and write down why when a rule comes from something that went wrong.
 - A tuning step's brief has a stop rule: after three tries without progress, record what was tried
   and move on.
 - Progress-log entries are one line each.
-- If only the owner can unblock a step (a product decision, hardware, an API that can't do what
-  the step assumes), stop and ask, and move on to a step that doesn't depend on it.
+- **Let the run decide.** A choice the plan didn't settle is made by the builder, recorded in an
+  accepted decision record, and listed in its report so the owner can overrule it. Only what
+  AGENTS.md reserves for the owner (dependencies, secrets, the owner's system) or what needs a
+  person or hardware stops a step; record it as pending in the log, move on to a step that doesn't
+  depend on it, and list every pending item at the end of the run.
 
 ## Builders
 
@@ -55,6 +58,12 @@ and write down why when a rule comes from something that went wrong.
    step took, the slowest loop, and what would have cut it.
 
 ## Reviewers
+
+The orchestrator spawns reviewers only for a large change: a new adapter or subcommand, a new
+config key or stored shape, concurrency, credential handling, or a diff over about 300 lines or
+across tiers. Add a security pass when the change handles credentials, parses input from a host,
+or runs `git` or another command with values from outside. For a fix round, a small step or docs,
+the orchestrator reads the diff and runs the gate instead. Give each reviewer numbered questions.
 
 1. Check out the builder's sha in a throwaway worktree, and remove it at the end. Write no product
    code and commit nothing.

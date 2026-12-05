@@ -13,10 +13,12 @@ rather than answering from memory.
 
 | Question | Source | Path |
 |---|---|---|
-| {{How a language feature works}} | {{The language's book or reference}} | {{`tmp/docs/<repo>/<docs dir>/`}} |
-| {{What a library function does, in the installed version}} | {{Installed package source or type stubs}} | {{e.g. `node_modules/<pkg>/`, `.venv/lib/.../site-packages/<pkg>/`, `$(go env GOMODCACHE)`}} |
-| {{A formatter or lint result from `./scripts/check`}} | {{The tool's rule docs}} | {{`tmp/docs/<tool>/docs/`}} |
-| {{Anything not cloned}} | {{Web, one page at a time}} | {{URL pattern}} |
+| How a language feature works | The Go spec, from the installed toolchain | `$(go env GOROOT)/doc/go_spec.html` |
+| What a stdlib function does | `go doc <pkg>.<Name>`, then the source | `$(go env GOROOT)/src/<pkg>/` |
+| What a dependency does, in the pinned version | The module's source | `$(go env GOMODCACHE)/<module>@<version>/` |
+| Why `./scripts/check` flagged a lint or format result | golangci-lint's linter and formatter docs | `tmp/docs/golangci-lint/docs/content/docs/{linters,formatters}/` |
+| A `.golangci.yml` setting | golangci-lint's configuration docs | `tmp/docs/golangci-lint/docs/content/docs/configuration/` |
+| Anything not cloned: GitHub REST API, S3 API, launchd, systemd | Web, one page at a time | `docs.github.com/rest`, `docs.aws.amazon.com/AmazonS3/latest/API/`, `man launchd.plist`, `man systemd.timer` |
 
 Search before reading: `ls` or `grep -ril '<term>'` the folder, then open the one file.
 
@@ -30,7 +32,7 @@ clone() {
   git clone -q --depth 1 --filter=blob:none --sparse "$1" "$(basename "$1" .git)" &&
     git -C "$(basename "$1" .git)" sparse-checkout set "${@:2}"
 }
-# {{clone https://github.com/<org>/<repo>.git <docs dir>}}
+clone https://github.com/golangci/golangci-lint.git docs
 ```
 
 To update them all: `for d in tmp/docs/*/; do git -C "$d" pull -q --depth 1; done`

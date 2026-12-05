@@ -15,8 +15,8 @@ Applies to code comments, docstrings, READMEs, `docs/`, and commit bodies.
 - **Comments say why, not what.** A constraint, an invariant, a workaround and what it works around,
   a consequence that isn't visible from the line itself. If the code already says it, delete the
   comment.
-- **Comment density matches the neighbors.** Public API gets a docstring. Internals get a comment
-  only where a reader would otherwise get it wrong.
+- **Comment density matches the neighbors.** Every exported identifier gets a Go doc comment that
+  starts with its name. Internals get a comment only where a reader would otherwise get it wrong.
 - **Literal, not literary.** No metaphors, aphorisms, or dramatic framing. "Retries three times
   because the upstream API drops ~1% of requests," not "the gatekeeper stands guard against chaos."
 - **No history in the code.** "Added for the billing fix," "now uses X instead of Y," "as discussed"
@@ -50,23 +50,26 @@ Format: [Conventional Commits](https://www.conventionalcommits.org/).
 
 - **Summary:** imperative mood ("add", not "added"), lowercase after the colon, no trailing period,
   72 characters max for the whole title line. It completes the sentence "This commit will…".
-- **Scope:** optional. When used, it's a tier or feature name from [map.md](map.md), not a filename.
+- **Scope:** optional. When used, it's a tier from [map.md](map.md) (`cli`, `core`, `adapter`,
+  `config`, `lib`) or a backend name (`github`, `s3`, `launchd`). Not a filename.
 - **Body:** required unless the title says everything. Explain why the change was made, what
   alternatives were rejected, and anything a reviewer should look at closely. Don't list the files
   changed — the diff does that. Wrap at 72.
-- **Footer:** `BREAKING CHANGE: <what breaks and how to migrate>`, `Refs #123`, `Co-authored-by:`.
+- **Footer:** `BREAKING CHANGE: <what breaks and how to migrate>`, `Refs #123`.
 - **One logical change per commit.** Formatting, renames, and tier promotions go in their own
   commit, separate from the work that prompted them.
 
 ```
-fix(billing): round invoice totals after tax, not before
+feat(github): list repos from every org the token can see
 
-Rounding each line item first drifted totals by up to a cent per line
-on large invoices. Round once at the end, matching how the payment
-provider computes the charge.
+The user endpoint only returns repos the owner owns or collaborates
+on; org repos need a separate call per org. Archived repos are kept,
+because they are the ones most likely to disappear.
 
-Refs #214
+Refs #12
 ```
+
+`scripts/hooks/commit-msg` checks the title format; `./scripts/setup` installs it.
 
 ## Versioning
 

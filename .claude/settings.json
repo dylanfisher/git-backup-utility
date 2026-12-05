@@ -1,10 +1,16 @@
 {
   "permissions": {
     "allow": [
+      "Bash(./scripts/arch)",
       "Bash(./scripts/check:*)",
       "Bash(./scripts/dev:*)",
       "Bash(./scripts/setup)",
-      "Bash(./scripts/test:*)"
+      "Bash(./scripts/test:*)",
+      "Bash(./scripts/version:*)",
+      "Bash(go build:*)",
+      "Bash(go list:*)",
+      "Bash(go mod tidy)",
+      "Bash(go vet:*)"
     ],
     "deny": [
       "Bash(op read:*)",

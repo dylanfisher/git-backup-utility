@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Before each commit: the version bump on the integration branch, then the gate without the
+# tests (seconds). The full gate, tests included, is ./scripts/check. Bypass once with
+# `git commit --no-verify`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# Builder branches don't bump; the orchestrator bumps at merge (docs/agent-rules.md).
+integration_branch=main
+if [ "$(git branch --show-current)" = "$integration_branch" ] && git diff --cached --quiet -- VERSION; then
+  echo "✗ VERSION is unchanged. Every commit on $integration_branch bumps it: ./scripts/version <level>" >&2
+  echo "  docs/writing.md#versioning says which level." >&2
+  exit 1
+fi
+
+exec ./scripts/check --static

@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-chmod +x scripts/*
+chmod +x scripts/* scripts/hooks/*
+git config core.hooksPath scripts/hooks
 
 # Secrets resolve at runtime via `op run` — see .env.example. Nothing is written
 # to disk, so there is no .env to create here. Just check the tooling is present.
@@ -13,11 +14,12 @@ elif ! op account list >/dev/null 2>&1; then
   printf '\033[33m! 1Password CLI not signed in — run `op signin`.\033[0m\n' >&2
 fi
 
-# Replace the two lines below with the real install command, e.g.
-#   npm ci
-#   uv sync
-#   go mod download
-printf '\033[31m✗ no install command configured — run /scaffold (see docs/scaffold.md).\033[0m\n' >&2
-exit 1
+if ! command -v go >/dev/null 2>&1; then
+  echo "✗ Go not found. Install any Go 1.21+; go.mod's toolchain line fetches the pinned version." >&2
+  exit 1
+fi
+go mod download
+go mod download -modfile=tools/go.mod
+go build -modfile=tools/go.mod -o /dev/null golang.org/x/tools/cmd/deadcode github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
 echo "✓ setup complete"

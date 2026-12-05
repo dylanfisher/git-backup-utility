@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Checks the commit title against docs/writing.md: `<type>(<scope>): <summary>`.
+# The scope is optional: a tier from docs/map.md or a backend name (github, s3), lowercase.
+set -euo pipefail
+
+title=$(head -1 "$1")
+types='feat|fix|refactor|perf|test|docs|build|ci|chore'
+
+case "$title" in Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
+
+if ! [[ "$title" =~ ^($types)(\([a-z0-9-]+\))?!?:\ [a-z0-9\`] ]]; then
+  echo "✗ commit title must be '<type>(<scope>): <summary>' — see docs/writing.md" >&2
+  echo "  types: ${types//|/, }   scope (optional): a tier or backend, lowercase" >&2
+  echo "  got: $title" >&2
+  exit 1
+fi
+if [ "${#title}" -gt 72 ]; then
+  echo "✗ commit title is ${#title} characters (limit 72)" >&2; exit 1
+fi
+if [[ "$title" == *. ]]; then
+  echo "✗ commit title ends with a period" >&2; exit 1
+fi

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Enforce the tier table in docs/map.md: fail on any import the table forbids.
+# Reads every package's imports, test imports included, with `go list`. Change this script and
+# the table together; this script is the rule, the table explains it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+module=$(go list -m)
+
+# Captured first, so a package that fails to load stops here instead of reading as a pass.
+imports=$(go list -f '{{.ImportPath}} {{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' ./...)
+
+awk -v mod="$module/" '
+  # tier: the tier a module path belongs to, or "" for anything outside the module.
+  function tier(p) {
+    if (index(p, mod) != 1) return ""
+    p = substr(p, length(mod) + 1)
+    if (p ~ /^cmd\//) return "entry"
+    if (p ~ /^internal\/(cli|core|adapter|config|lib)(\/|$)/) { split(p, s, "/"); return s[2] }
+    return "unknown"
+  }
+  # adapter: which adapter a path is (internal/adapter/<kind>/<name>), so adapters stay apart.
+  function adapter(p) { split(substr(p, length(mod) + 1), s, "/"); return s[3] "/" s[4] }
+  BEGIN {
+    allow["entry"]   = " entry cli core adapter config lib "
+    allow["cli"]     = " cli core adapter config lib "
+    allow["adapter"] = " adapter core lib "
+    allow["core"]    = " core lib "
+    allow["config"]  = " config lib "
+    allow["lib"]     = " lib "
+  }
+  {
+    from = $1; ft = tier(from)
+    if (ft == "unknown") { printf "%s is in no tier of docs/map.md\n", from; bad = 1; next }
+    for (i = 2; i <= NF; i++) {
+      to = $i; tt = tier(to)
+      if (tt == "" || to == from) continue
+      if (tt == "unknown" || index(allow[ft], " " tt " ") == 0) {
+        printf "%s (%s) may not import %s (%s)\n", from, ft, to, tt; bad = 1
+      } else if (ft == "adapter" && tt == "adapter" && adapter(from) != adapter(to)) {
+        printf "%s may not import another adapter, %s\n", from, to; bad = 1
+      }
+    }
+  }
+  END { if (bad) exit 1; print "tier rules hold" }' <<<"$imports"

@@ -16,12 +16,12 @@ against a codebase you haven't searched.
 
 | Before adding… | Run |
 |---|---|
-| any named thing | `rg -i '<name>' --type {{RG_TYPE}}` |
-| a primitive | `ls {{PRIMITIVES}}/` |
-| a component | `ls {{COMPONENTS}}/` |
-| a helper / util | `rg 'export (function\|const)' {{LIB}}/` |
-| a config value | `rg '<KEY>' {{CONFIG}}` — config is read in one module only |
-| a type / interface | `rg '(type\|interface\|class) <Name>'` |
+| any named thing | `rg -i '<name>' --type go` |
+| a source, destination or scheduler | `ls internal/adapter/*/` — one package per backend |
+| a domain type or interface | `rg '^type <Name>' --type go internal/core/` |
+| a helper | `rg '^func [A-Z]' internal/lib/` |
+| a config key | `rg '<key>' internal/config/` — config is read in one package only |
+| a subcommand or flag | `ls internal/cli/` |
 | a change to how something behaves | `rg -il '<topic>' docs/decisions/` — read the record that governs it first |
 
 If a search turns up something close but not identical, that's the second occurrence. Use it or
@@ -35,47 +35,48 @@ the dependency direction.
 
 | Tier | Path | What belongs here | May import from |
 |---|---|---|---|
-| **primitives** | `{{PRIMITIVES}}` | Smallest reusable units. No project-specific knowledge, no I/O, no config reads. Portable to another project as-is. | nothing in this table |
-| **components** | `{{COMPONENTS}}` | Compositions that know about this project — its domain types, its config, its conventions. | primitives |
-| **features** | `{{FEATURES}}` | Vertical slices a user or caller actually invokes. Routes, commands, endpoints, screens. | components, primitives |
-| **lib** | `{{LIB}}` | Pure cross-cutting helpers. No state. | primitives |
-| **config** | `{{CONFIG}}` | The one module that reads the environment and throws on a missing key. | nothing |
+| **entry** | `cmd/gbu` | `main`: builds the adapters from config and hands them to `cli`. Wiring only, no logic. | anything below |
+| **cli** | `internal/cli` | One file per subcommand (`run`, `schedule`, `list`…): parse flags, call core, print. | core, adapter, config, lib |
+| **core** | `internal/core` | Domain types and the `Source`, `Destination` and `Scheduler` interfaces, plus the backup run that drives them. No I/O of its own. | lib |
+| **adapter** | `internal/adapter` | One package per backend under `source/`, `dest/`, `schedule/` (`source/github`, `dest/s3`, `schedule/launchd`). Implements a core interface. | core, lib — never another adapter |
+| **config** | `internal/config` | The one package that reads the config file and environment, and fails on a missing or invalid key. | lib |
+| **lib** | `internal/lib` | Project-agnostic helpers: running `git`, the clock, file-system access. Portable as-is. | nothing in this table |
 
-**Dependency direction is one-way: features → components → primitives.** Never upward, never
-sideways between features. If a primitive needs something from a component, it isn't a primitive.
+**Dependency direction is one-way: entry → cli → adapter → core → lib.** Never upward, and never
+sideways between adapters: `dest/s3` does not import `dest/local`. Something two adapters need goes
+in core (if it is domain) or lib (if it is not).
 
-Enforce this with a tool rather than in prose — `eslint-plugin-import`'s `no-restricted-paths`,
-`dependency-cruiser`, `import-linter` (Python), or `go-arch-lint`. Wire it into `./scripts/check`
-and this paragraph becomes the only place it's written down.
-
-If the stack has no such plugin, write `scripts/arch`: hold the tier table above as a map of tier →
-tiers it may import from, walk the source files under each tier, parse their import statements, and
-fail on any edge the map forbids. That is about forty lines in any language, and worth them — an
-unenforced dependency rule is one that has already been broken somewhere nobody has looked.
+`scripts/arch` enforces this table: it reads every package's imports with `go list` and fails on
+any edge the table forbids. That script, not this paragraph, is the rule. Change both together.
 
 ## Naming
 
-- One thing per file; the filename is the thing's name.
-- Directory names plural, file names singular: `{{PRIMITIVES}}/button`, not `.../buttons`.
-- Tests sit beside what they test, or mirror the tree — pick one, never both.
-- {{Any project-specific convention: prefixes, suffixes, casing the formatter can't enforce}}
+- Go idiom wins over the generic rules: package names are short, lowercase and singular (`dest`,
+  not `destinations`); the package name is not repeated in its identifiers (`s3.Destination`, not
+  `s3.S3Destination`).
+- An adapter package is named after its backend (`github`, `s3`, `launchd`) and exports the core
+  interface it implements by that interface's name.
+- One main type per file; the file is named after it in `snake_case.go`.
+- Tests sit beside what they test (`foo_test.go`), never in a mirrored tree. Test fakes for a core
+  interface live in `internal/core/coretest`.
 
 ## Promotion
 
 Things move up a tier deliberately, never by accident:
 
 - **Third occurrence** → extract to the lowest tier that all three callers can reach (principle 3).
-- **Component loses its project knowledge** → it's a primitive now; move it down.
-- **Primitive grows a config read or a domain type** → it was never a primitive; move it up.
+- **Two adapters need the same code** → domain logic moves into core, plumbing into lib.
+- **A core helper loses its domain knowledge** → it belongs in lib; move it down.
+- **A lib helper grows a config read or a domain type** → it was never lib; move it up.
 
 A promotion is its own commit, separate from whatever work revealed it (principle 4).
 
 ## Decision records
 
-`docs/decisions/NNNN-slug.md`, copied from `0000-template.md`. {{Which choices get a record: the
-default is every choice a reader would otherwise reopen — an approach, a rejected alternative, a
-behavior the owner decided. Records then double as the behavior spec, and a brief quotes the one
-that governs its step.}}
+`docs/decisions/NNNN-slug.md`, copied from `0000-template.md`. Record every choice a reader would
+otherwise reopen: an approach, a rejected alternative, and behavior the owner decided (what a run
+backs up, what it keeps, when it deletes). Records double as the behavior spec, and a brief quotes
+the one that governs its step. Expect about one per feature.
 
 - **Find the governing record before changing a behavior** (the recipe above). A change that
   contradicts one amends it in the same commit.
@@ -94,6 +95,6 @@ project: a plan in progress, `tmp/handoff.md`, the owner's screenshots in `tmp/s
 cloned reference docs in `tmp/docs/` ([reference.md](reference.md)). A session's scratchpad is
 wiped when the session ends or crashes; `tmp/` is not. Nothing in the build or tests reads it.
 
-<!-- paths: {{PRIMITIVES}} {{COMPONENTS}} {{FEATURES}} {{LIB}} {{CONFIG}} -->
+<!-- paths: cmd/gbu internal/cli internal/core internal/adapter internal/config internal/lib -->
 <!-- ↑ scripts/check verifies every path above exists. Keep it in sync with the Tiers table;
      a rename that misses this line fails the gate, which is the point. -->

@@ -20,11 +20,54 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Replace the two lines below with the real commands, e.g.
-#   npm:    exec npx vitest run "$@"            --changed: npx vitest run --changed "${2:-HEAD}"
-#   jest:   exec npx jest "$@"                  --changed: npx jest --findRelatedTests <files>
-#   pytest: exec uv run pytest -n auto "$@"     --changed: pytest --testmon (records what loads)
-#   go:     exec go test ./... "$@"             --changed: go test on every package whose
-#                                               `go list -deps` includes a changed package
-printf '\033[31m✗ no test command configured — run /scaffold (see docs/scaffold.md).\033[0m\n' >&2
-exit 1
+# Shared inputs: a change to any of these can affect every test, so it runs the whole suite.
+shared='^(go\.mod|go\.sum|tools/|scripts/test$|internal/core/coretest/)'
+# No -shuffle: it disables Go's test cache, which is what skips packages whose inputs are unchanged.
+flags=(-race -timeout=2m)
+
+if [ "${1:-}" != "--changed" ]; then
+  exec go test "${flags[@]}" ./... "$@"
+fi
+
+ref="${2:-HEAD}"
+changed=$({ git diff --name-only "$ref" --; git ls-files --others --exclude-standard; } | sort -u)
+
+if grep -Eq "$shared" <<<"$changed"; then
+  echo "a shared input changed — running the whole suite"
+  exec go test "${flags[@]}" ./...
+fi
+
+gofiles=$(grep '\.go$' <<<"$changed" || true)
+if [ -z "$gofiles" ]; then
+  echo "no Go files changed since $ref — no tests to run"
+  exit 0
+fi
+
+module=$(go list -m)
+changed_pkgs=""
+for dir in $(xargs -n1 dirname <<<"$gofiles" | sort -u); do
+  if [ ! -d "$dir" ]; then
+    echo "$dir was deleted — running the whole suite"
+    exec go test "${flags[@]}" ./...
+  fi
+  [ "$dir" = . ] && changed_pkgs="$changed_pkgs $module" || changed_pkgs="$changed_pkgs $module/$dir"
+done
+
+# Each test binary (`<pkg>.test`) lists everything it loads in .Deps, test-only imports included,
+# so a package is picked when its test binary loads any changed package.
+picked=$(go list -test -f '{{.ImportPath}}|{{join .Deps ","}}' ./... | awk -F'|' -v changed="$changed_pkgs" '
+  BEGIN { n = split(changed, c, " "); for (i = 1; i <= n; i++) want[c[i]] = 1 }
+  $1 ~ /\.test$/ {
+    pkg = substr($1, 1, length($1) - 5)
+    if (pkg in want) { print pkg; next }
+    m = split($2, deps, ",")
+    for (i = 1; i <= m; i++) { d = deps[i]; sub(/ \[.*\]$/, "", d); if (d in want) { print pkg; next } }
+  }')
+
+if [ -z "$picked" ]; then
+  echo "Go code changed in$changed_pkgs but no test loads it. Add a test, or check the picker." >&2
+  exit 1
+fi
+echo "testing: $(tr '\n' ' ' <<<"$picked")"
+# shellcheck disable=SC2086 # one package per word
+exec go test "${flags[@]}" $picked

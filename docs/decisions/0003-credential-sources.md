@@ -1,0 +1,47 @@
+# 0003. Credentials come from a named source; `gbu auth set` seeds the keychain once
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+
+## Context
+
+gbu runs unattended from a scheduler ([0002](0002-cli-run-by-os-scheduler.md)) and needs a GitHub
+token, and later destination credentials such as S3 keys. The owner keeps secrets in 1Password
+and wants to approve access once, not on every run. Calling `op read` from a 3 a.m. job fails or
+prompts when 1Password is locked. restic and borg take secrets from an env var, a file or a
+password command; gh and git's credential helpers use the OS keyring.
+
+## Decision
+
+Each credential in the config names one source:
+
+- `command` — run a command and read the secret from its stdout (`gh auth token`, `pass`,
+  `op read` with a service account). This is the general mechanism.
+- `env` — read an environment variable.
+- `file` — read a file, which must not be readable by group or others.
+- `keychain` — read the OS credential store.
+
+`gbu auth set <name> --from-command "<cmd>"` runs the command once (for example `op read`, which
+the owner approves with Touch ID) and stores the result in the OS credential store; the `keychain`
+source reads it from then on. On macOS gbu calls `/usr/bin/security`, so Keychain's access list
+names `security` rather than gbu, and an upgraded gbu binary doesn't trigger a new prompt. On
+Linux it calls `secret-tool` when a Secret Service is running, and otherwise writes a `0600` file
+under `~/.config/gbu/`. Both the command and keychain sources ship in v1.
+
+The docs recommend a read-only, fine-grained GitHub token with an expiry, and gbu warns when the
+token it is given can write.
+
+## Alternatives considered
+
+- **Only `env`/`file`/`command`, keychain later** — rejected: the seed-once flow is the friendliest
+  path for most users, and it is small because it shells out.
+- **A keyring library such as go-keyring** — rejected: a dependency for what two commands do, and
+  linking Keychain directly ties access to gbu's own code signature, which changes on every update.
+- **Plaintext token in the config file** — rejected as a default: the `file` source covers headless
+  machines while keeping the secret out of a file people copy and share.
+
+## Consequences
+
+The config holds references, never secrets, so it is safe to share. Tests use a fake credential
+store; they never call `security` or `secret-tool` (AGENTS.md). During development, `./scripts/dev`
+supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.

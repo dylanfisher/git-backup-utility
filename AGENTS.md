@@ -1,26 +1,16 @@
 # AGENTS.md
 
-<!-- ══════════════════════════════════════════════════════════════
-     TEMPLATE — NOT YET INITIALIZED
-
-     Agent: if this block is still present, this repo was just cloned
-     from the starter and has not been set up. Do NOT infer the answers
-     by scanning the filesystem — run the interview in docs/scaffold.md
-     (or the /scaffold command) with the user, fill in every {{...}}
-     below, then delete this block.
-     ══════════════════════════════════════════════════════════════ -->
-
 Instructions for AI coding agents working in this repo. Humans: see [README.md](README.md).
 
 **Keep this file under 700 words.** Anything longer lives in `docs/` and is linked from here.
 
 ## Stack
 
-- **Language:** {{LANGUAGE + VERSION}}
-- **Package manager:** {{PACKAGE MANAGER}}
-- **Framework:** {{FRAMEWORK, or "none"}}
-- **Test framework:** {{TEST FRAMEWORK}}
-- **Layout:** {{where source lives, where tests live}} — tiers and search recipes: [docs/map.md](docs/map.md)
+- **Language:** Go, pinned by the `go` and `toolchain` lines in `go.mod`. Builds `gbu`, one static binary for macOS and Linux
+- **Package manager:** Go modules. Dev tools (golangci-lint, deadcode) are pinned in `tools/go.mod`, run as `go tool -modfile=tools/go.mod <tool>`
+- **Framework:** none; standard library only, `flag` for the CLI
+- **Test framework:** `go test`
+- **Layout:** `cmd/gbu` entry, `internal/` tiers; tests beside the code as `*_test.go` — tiers and search recipes: [docs/map.md](docs/map.md)
 - **Version:** [Semantic Versioning](https://semver.org), in `VERSION`. Bump rules: [docs/writing.md](docs/writing.md#versioning)
 - **Reference docs:** [docs/reference.md](docs/reference.md) says which local source answers which question. Check it before the web.
 
@@ -56,13 +46,13 @@ Non-negotiable, regardless of stack. Rationale: [docs/principles.md](docs/princi
 
 ## Boundaries
 
-<!-- Highest-value section. Be specific about what must NOT be touched directly.
-     Delete these examples and replace with real ones. -->
-- {{e.g. Never edit `db/migrations/` by hand — run `<migration command>`.}}
-- {{e.g. `src/generated/` is generated — edit the schema, then regenerate.}}
+- **Tests are hermetic.** No network, no real GitHub or S3, and no `security`, `launchctl` or `systemctl`: use the fakes in `internal/core/coretest` and files under `t.TempDir()`.
+- **Don't touch the owner's system.** Never run `gbu schedule install`, `gbu auth set`, or a backup to a real destination without asking: they change real launchd jobs, keychain entries and backups.
+- **Sources are read-only.** No code path writes to or deletes from a source host such as GitHub.
+- **`tools/` is dev-only.** Add a dev tool with `go get -tool -modfile=tools/go.mod`; never in the main `go.mod`.
 - **Commit locally; never push.** The owner pushes.
 - **Every commit bumps the version**, in that same commit — never a separate bump commit. [docs/writing.md](docs/writing.md#versioning) says by how much, and who bumps when subagents build.
-- **Pre-release:** breaking changes are fine. Stored data has one shape — no version fields, migrations, or compatibility shims; data that doesn't match is discarded. Delete this line at the first production release.
+- **Pre-release:** breaking changes are fine. gbu's own config and state have one shape — no version fields, migrations, or compatibility shims; state that doesn't match is discarded. Backups are never discarded. Delete this line at the first production release.
 - Never write, print, or `op read` a plaintext secret. `.env.example` holds `op://` references; they resolve via `op run` at runtime.
 
 ## Definition of done
@@ -70,5 +60,5 @@ Non-negotiable, regardless of stack. Rationale: [docs/principles.md](docs/princi
 - `./scripts/check` passes clean.
 - New behavior has a test that fails without the change.
 - No new dependencies, no new files outside the agreed layout, no TODOs left behind.
-- If a decision was non-obvious, record it in `docs/decisions/`.
+- Every choice a reader would otherwise reopen, behavior included, has a record in `docs/decisions/` ([docs/map.md](docs/map.md#decision-records)).
 - Comments, docs, and commit messages follow [docs/writing.md](docs/writing.md).

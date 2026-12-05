@@ -1,0 +1,42 @@
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - dupl
+    - errorlint
+    - gocritic
+    - goconst
+    - misspell
+    - noctx
+    - nolintlint
+    - revive
+    - usetesting
+  settings:
+    errcheck:
+      check-blank: true # `_ = f()` hides an error as surely as an empty catch
+    dupl:
+      threshold: 100 # tokens; about eight lines of Go
+    goconst:
+      min-len: 4
+      min-occurrences: 2
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [dupl, goconst]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes: [github.com/dylanfisher/git-backup-utility]
