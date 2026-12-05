@@ -38,7 +38,7 @@ the dependency direction.
 | **entry** | `cmd/gbu` | `main`: builds the adapters from config and hands them to `cli`. Wiring only, no logic. | anything below |
 | **cli** | `internal/cli` | One file per subcommand (`run`, `schedule`, `list`…): parse flags, call core, print. | core, adapter, config, lib |
 | **core** | `internal/core` | Domain types and the `Source`, `Destination` and `Scheduler` interfaces, plus the backup run that drives them. No I/O of its own. | lib |
-| **adapter** | `internal/adapter` | One package per backend under `source/`, `dest/`, `schedule/` (`source/github`, `dest/s3`, `schedule/launchd`). Implements a core interface. | core, lib — never another adapter |
+| **adapter** | `internal/adapter` | One package per backend under `source/`, `dest/`, `schedule/`, `secret/` (`source/github`, `dest/s3`, `schedule/launchd`, `secret/keychain`). Implements a core interface. | core, lib — never another adapter |
 | **config** | `internal/config` | The one package that reads the config file and environment, and fails on a missing or invalid key. | lib |
 | **lib** | `internal/lib` | Project-agnostic helpers: running `git`, the clock, file-system access. Portable as-is. | nothing in this table |
 
