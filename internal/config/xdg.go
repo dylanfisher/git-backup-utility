@@ -2,7 +2,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -13,20 +12,23 @@ const appDir = "gbu"
 // Env is what config reads from the process environment. It is passed in so tests don't depend
 // on the real environment.
 type Env struct {
-	// Home is the user's home folder, an absolute path. A leading ~ in a config path stands for
-	// it, and the XDG folders default to places inside it.
+	// Home is the user's home folder, an absolute path, or "" when it is unknown. A leading ~
+	// in a config path stands for it, and the XDG folders default to places inside it. Each
+	// function that needs it and finds it empty fails with an error that says what to set.
 	Home string
 	// Getenv returns an environment variable, or "" when it isn't set.
 	Getenv func(key string) string
 }
 
-// OSEnv returns the process's environment and the user's home folder.
-func OSEnv() (Env, error) {
+// OSEnv returns the process's environment and the user's home folder. An unknown home, as
+// when HOME is unset, is left empty rather than failing here: a command that needs no path
+// still runs, and the XDG variables and --config can stand in for it.
+func OSEnv() Env {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return Env{}, fmt.Errorf("find the home folder: %w", err)
+		home = ""
 	}
-	return Env{Home: home, Getenv: os.Getenv}, nil
+	return Env{Home: home, Getenv: os.Getenv}
 }
 
 // FilePath returns the config file's default path, $XDG_CONFIG_HOME/gbu/config.json, which

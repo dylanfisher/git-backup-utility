@@ -20,13 +20,7 @@ var version = "dev"
 
 func main() {
 	ctx, stop := cli.SignalContext()
-	env, err := config.OSEnv()
-	code := cli.ExitFailed
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gbu:", err)
-	} else {
-		code = run(ctx, os.Args[1:], env, os.Stdout, os.Stderr)
-	}
+	code := run(ctx, os.Args[1:], config.OSEnv(), os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
