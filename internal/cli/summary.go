@@ -156,5 +156,11 @@ func plural(n int, noun string) string {
 // indent returns err's message with every line after the first indented, so git's multi-line
 // stderr stays under the line it belongs to.
 func indent(err error) string {
-	return strings.ReplaceAll(strings.TrimSpace(err.Error()), "\n", "\n    ")
+	lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
+	for i := 1; i < len(lines); i++ {
+		if lines[i] != "" { // an empty line stays empty, with no trailing spaces in a log
+			lines[i] = "    " + lines[i]
+		}
+	}
+	return strings.Join(lines, "\n")
 }

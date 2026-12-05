@@ -31,7 +31,7 @@ func TestSummaryOfAFailedRun(t *testing.T) {
 				}},
 				Destinations: []core.DestResult{
 					{Name: "disk", Status: core.StatusOK},
-					{Name: "nas", Status: core.StatusFailed, Err: errors.New("git fetch: exit status 1\nfatal: one\nfatal: two")},
+					{Name: "nas", Status: core.StatusFailed, Err: errors.New("git fetch: exit status 1\nfatal: one\n\nfatal: two")},
 				},
 			},
 			{
@@ -49,6 +49,7 @@ github.com/me/a.git: ok, 1 ref changed
   archived refs/heads/main at abc as refs/gbu/archive/20261205T090000Z/refs/heads/main
   destination nas: failed: git fetch: exit status 1
     fatal: one
+
     fatal: two
 github.com/me/b.git: failed: git fetch: exit status 128
 "h/o/x/c": failed: bad path
