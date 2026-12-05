@@ -126,8 +126,6 @@ first two are fixed before the phase 2 owner check runs a real backup:
   in the cache; a rebuilt cache has none, and the destination's forced, pruning fetch then drops
   what it overwrites. The destination archives the live refs a fetch would move or delete, or
   refuses to. Needs an amendment to 0004.
-- **One bad or duplicate entry fails a whole `list` source.** `List` returns `nil, err`; core and
-  the `Source` interface expect the good repos beside the error.
 - **A failed fetch's log line shows only git's `From <url>` line.** The cause is only in the
   stdout summary; log the last `fatal:` or `error:` line.
 - **Git's rule for scp-style `host:path` is written four times** (`config/source_list.go`,

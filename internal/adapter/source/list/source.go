@@ -32,8 +32,10 @@ func (s *Source) Name() string { return s.name }
 // List returns one repo per entry, in order, named by the rule in record 0004. The repos have
 // no ID, since a plain URL has none, and no DefaultBranch: the cache reads that from the
 // remote's HEAD when it fetches, so one unreachable repo fails only itself. List touches no
-// network or disk. It fails, with no repos, if any entry can't be named or two entries name
-// the same path, ignoring case so that a case-insensitive disk can't merge them either.
+// network or disk. An entry that can't be named, or that names the same path as an earlier
+// entry, ignoring case so that a case-insensitive disk can't merge them either, is an error;
+// the other entries are still returned beside it, the earlier of a clashing pair included, as
+// a run keeps the first of two listings of one cache folder.
 func (s *Source) List(context.Context) ([]core.Repo, error) {
 	repos := make([]core.Repo, 0, len(s.entries))
 	var errs []error
@@ -58,8 +60,5 @@ func (s *Source) List(context.Context) ([]core.Repo, error) {
 		seen[key] = entry
 		repos = append(repos, r)
 	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	return repos, nil
+	return repos, errors.Join(errs...)
 }
