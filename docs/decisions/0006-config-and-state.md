@@ -24,7 +24,8 @@ not TOML or YAML.
   docs is generated from it too.
 - The schedule is a preset plus a time: `"schedule": "daily"` (also `hourly` or `weekly`), and
   `"at": "03:00"` in local time. Every scheduler can express that.
-- Run state (the last run, each repo's result, repos gone upstream, ID-to-path mappings) is JSON
+- Run state (the last run, each repo's result per destination, repos gone upstream, and the
+  mapping from a repo's ID to its cache path and to the path each destination last used) is JSON
   under `$XDG_STATE_HOME/gbu/` (default `~/.local/state/gbu/`). gbu writes it and never asks the
   user to edit it.
 
@@ -40,3 +41,8 @@ not TOML or YAML.
 
 Configs can be copied between machines and kept in a dotfiles repo, because they hold no secrets.
 Adding a key means one entry in the table; the parser, the default file and the docs follow it.
+
+## Amendments
+
+- 2026-12-05: the state also records, per destination, each repo's last path and result, so a
+  rename can move the copy at the destination ([0005](0005-destination-kinds.md)).

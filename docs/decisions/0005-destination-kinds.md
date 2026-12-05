@@ -12,16 +12,33 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
 ## Decision
 
 - **`local`** — a folder of bare repos, which may be a mounted NAS share. Each one is updated with
-  `git fetch --prune <cache repo> '+refs/*:refs/*'`, so a destination is always a valid repo you
-  can clone from, and an interrupted run leaves it consistent.
-- **`git`** — `git push --mirror` to a URL built from a template, such as
+  `git fetch --prune` from the cache repo, so a destination is always a valid repo you can clone
+  from, and an interrupted run leaves it consistent. The root folder must already exist: gbu
+  creates repos inside it but never the root, so an unmounted share is an error, not a backup
+  written to the local disk under the mount point.
+- **`git`** — `git push --prune` to a URL built from a template, such as
   `ssh://nas/volume1/backups/{owner}/{name}.git` or a Gitea or GitLab URL. This covers a NAS with
   git over SSH, and other git hosts. In v1 the target repo must already exist, or be creatable
-  with `git init --bare` over SSH when the config allows it.
+  with `git init --bare` over SSH when the config allows it. A push can't set the target's
+  `HEAD`; the step that builds this kind records what restore does about it.
 - **`s3`** — any S3-compatible store (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2). It holds
   the cache's bare-repo files as objects. Pack files never change once written, so each run
-  uploads only the new ones. Refs go up last, so an interrupted upload leaves the previous run's
-  refs pointing at objects that are all present. A downloaded prefix is a bare repo.
+  uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
+  and written last with `HEAD`, so the move to the new snapshot is a single write and an
+  interrupted upload leaves the previous run's refs pointing at objects that are all present. A
+  downloaded prefix is a bare repo.
+
+**Which refs.** Every kind carries branches, tags and `refs/gbu/archive/*`, and never the staging
+namespace `refs/gbu/incoming/*` ([0004](0004-run-and-mirror-cache.md)). `local` and `git` name
+those namespaces in explicit refspecs. `refs/pull/*`, when the config fetches it, goes to `local`
+and `s3`; hosts such as GitHub and Gitea refuse pushes to it, so the `git` kind leaves it out.
+`local` and `s3` also get the cache's `HEAD`.
+
+**Renames.** When a repo is renamed upstream, each destination ends with one copy under the new
+name. `local` moves the folder. `s3` copies the objects to the new prefix server-side, refs last,
+and removes the old prefix only when the new one is complete. `git` pushes to the new URL and
+leaves the old target alone, because gbu can't rename or delete a repo on another host; the run
+summary names it.
 
 A destination failing affects only that destination; the others still run.
 
@@ -32,9 +49,22 @@ A destination failing affects only that destination; the others still run.
 - **Tarballs or bundles in S3** — rejected: each run re-uploads everything ([0004](0004-run-and-mirror-cache.md)).
 - **Client-side encryption** — not in v1. S3 server-side encryption is a bucket setting. This is
   an open question for the owner (plan, "Later").
+- **`git push --mirror` and `+refs/*:refs/*`** — rejected: both carry the staging refs, and
+  `--mirror` fails against hosts that refuse `refs/pull/*`.
+- **Copying the cache's ref files to S3 one by one** — rejected: an upload interrupted partway
+  leaves refs from two runs side by side, and the layout would depend on git's ref storage.
+- **Creating a missing `local` root** — rejected: with a NAS share unmounted, the backup lands on
+  the local disk and the run reports success.
 
 ## Consequences
 
 `local` and `git` need nothing beyond `git`. `s3` uses the AWS SDK for Go v2
 ([0008](0008-s3-via-aws-sdk-go-v2.md)). Repacking the cache
 replaces pack files, which a later S3 sync then has to re-upload and clean up (plan phase 5).
+
+## Amendments
+
+- 2026-12-05: review before phase 1. Named the refs each kind carries, replacing
+  `+refs/*:refs/*` and `push --mirror`; the `local` root must exist; S3 refs are one generated
+  `packed-refs` object; added the rename rule per kind. Owner: "update based on your
+  recommendation and best judgement".

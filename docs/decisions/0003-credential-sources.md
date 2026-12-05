@@ -26,10 +26,12 @@ the owner approves with Touch ID) and stores the result in the OS credential sto
 source reads it from then on. On macOS gbu calls `/usr/bin/security`, so Keychain's access list
 names `security` rather than gbu, and an upgraded gbu binary doesn't trigger a new prompt. On
 Linux it calls `secret-tool` when a Secret Service is running, and otherwise writes a `0600` file
-under `~/.config/gbu/`. Both the command and keychain sources ship in v1.
+under `~/.config/gbu/`. Both the command and keychain sources ship in v1. The secret reaches the
+store on the child's stdin, never as an argument, where `ps` would show it.
 
-The docs recommend a read-only, fine-grained GitHub token with an expiry, and gbu warns when the
-token it is given can write.
+The docs recommend a read-only, fine-grained GitHub token with an expiry. gbu warns when the
+token it is given can write, and when it expires within 14 days. A token the host rejects is
+reported as rejected or expired, with the credential's name.
 
 ## Alternatives considered
 
@@ -45,3 +47,12 @@ token it is given can write.
 The config holds references, never secrets, so it is safe to share. Tests use a fake credential
 store; they never call `security` or `secret-tool` (AGENTS.md). During development, `./scripts/dev`
 supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.
+
+## Amendments
+
+- 2026-12-05: the secret goes to `security` and `secret-tool` on stdin, because
+  `security add-generic-password -w <secret>` puts it in the process list. Fakes can't prove
+  this, so the phase 3 owner check watches `ps` on a real Mac; if `security` offers no route
+  that keeps the secret out of its arguments, the builder amends this record with what it does
+  instead. Added the expiry warning: the docs recommend tokens that expire, and an expired token
+  otherwise shows up as a failed 3 a.m. run.

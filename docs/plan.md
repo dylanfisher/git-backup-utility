@@ -34,6 +34,8 @@ builder makes under them follow the "let the run decide" rule in agent-rules.md.
 
 - **Before the owner check in phase 2:** create the read-only token and the 1Password item that
   `.env.example` names. Steps 2a–2d don't need it; their tests use fakes.
+- **After each phase:** push `main`, so CI runs the gate on Linux. Until the Linux owner check in
+  phase 3, CI is the only place the Linux build and tests run.
 
 ## Phase 1 — Back up local repos end to end
 
@@ -41,31 +43,44 @@ A walking skeleton with no network: a `list` source of git URLs or paths (gbu's 
 from day one), the mirror cache, and the `local` destination.
 
 - [ ] **1a ∥ Core types and fakes.** `internal/core`: `Repo` (stable ID, host, owner, name, clone
-      URL, flags), and the `Source`, `Destination` and `Clock` interfaces. Fakes for each in
-      `internal/core/coretest`. Records: 0002, 0004. Verify: the fakes satisfy the interfaces at
-      compile time, and their own behavior has tests.
-- [ ] **1b ∥ Git runner.** `internal/lib/git`: the one helper that runs git (environment, deadline,
-      stderr in errors, version check), plus the operations the cache needs: init a bare repo,
-      fetch with refspecs, list refs, update a ref, ancestry check. Records: 0007. Verify: tests
-      against real repos in `t.TempDir()`, including an operation that times out.
+      URL, default branch, flags), and the `Source` and `Destination` interfaces, with fakes for
+      each in `internal/core/coretest`. `Clock` and its fake go in `internal/lib`, where map.md
+      puts the clock. Records: 0002, 0004. Verify: the fakes satisfy the interfaces at compile
+      time, and their own behavior has tests.
+- [ ] **1b ∥ Git runner.** `internal/lib/git`: the one helper that runs git (environment, the
+      user's git config kept out, deadline, stderr in errors, version check), plus the operations
+      the cache needs: init a bare repo with the settings it is given, fetch with refspecs, list
+      refs, a ref transaction (`update-ref --stdin`), set `HEAD`, read a remote's default branch,
+      ancestry check. A canceled context kills the child. Records: 0004, 0007. Verify: tests
+      against real repos in `t.TempDir()`, including an operation that times out, and a
+      `url.insteadOf` rule in a stand-in global config that doesn't change where a fetch goes.
 - [ ] **1c ∥ Config.** `internal/config`: the key table, the comment and trailing-comma scanner,
       validation that reports every error with a line number, XDG paths, the default file
       generated from the table. Keys only for what phase 1 needs: `sources` (kind `list`),
-      `destinations` (kind `local`), `concurrency`. Records: 0006. Verify: table-driven tests for
+      `destinations` (kind `local`), `concurrency`. The table is split into one file per source
+      kind, destination kind or feature, because six later steps add keys at the same time and
+      would otherwise all edit one file. Records: 0006. Verify: table-driven tests for
       the scanner, errors with line numbers, and a default file that round-trips through the
       parser.
-- [ ] **1d Mirror cache and run engine** (after 1a, 1b). `internal/core`: fetch into the cache with
-      archived refs, the run (list, fetch with a concurrency limit, update destinations), per-repo
-      error isolation, a run summary, the lock file. Records: 0004. Verify: with coretest fakes and
-      real temp repos, a force-push upstream leaves a `refs/gbu/archive/...` ref at the old commit;
-      a deleted branch is archived; one repo failing still backs up the others and makes the run
-      fail; a second run while the lock is held exits with a message.
+- [ ] **1d Mirror cache and run engine** (after 1a, 1b). `internal/core`: the staged fetch and the
+      one ref transaction that archives and updates, `HEAD` set to the default branch, the run
+      (list, fetch with a concurrency limit, update destinations), per-repo error isolation, a run
+      summary, the `flock` lock, and a canceled context stopping the run. Records: 0004. Verify:
+      with coretest fakes and real temp repos, a force-push upstream leaves a
+      `refs/gbu/archive/...` ref at the old commit; a deleted branch is archived; a run that fails
+      between the fetch and the ref transaction loses nothing, and the next run archives the old
+      commit; one repo failing still backs up the others and makes the run fail; a second run
+      while the lock is held exits with a message; a lock file left behind by a dead process
+      doesn't block the next run.
 - [ ] **1e ∥ `list` source and `local` destination** (after 1a, 1b).
-      `internal/adapter/source/list` and `internal/adapter/dest/local`. Records: 0005. Verify: a
-      destination repo is clonable and holds the archived refs; an interrupted fetch leaves the
-      destination at its previous refs.
+      `internal/adapter/source/list` (the default branch comes from the remote's `HEAD`) and
+      `internal/adapter/dest/local`. Records: 0004, 0005. Verify: a destination repo is clonable,
+      checks out the source's default branch, and holds the archived refs but nothing under
+      `refs/gbu/incoming/`; an interrupted fetch leaves the destination at its previous refs; a
+      destination root that doesn't exist is an error, and nothing is created in its place.
 - [ ] **1f CLI** (after 1c, 1d, 1e). `internal/cli`: `gbu init`, `gbu run [--dry-run]`,
-      `gbu version`, exit codes, `log/slog` to stderr. `cmd/gbu` wiring. Verify: an end-to-end test
+      `gbu version`, exit codes, `log/slog` to stderr, SIGINT and SIGTERM canceling the run's
+      context. `cmd/gbu` wiring. Verify: an end-to-end test
       drives `run()` with a config pointing at temp repos and a temp destination, runs it twice
       with a force-push in between, and finds the old commit under the archive ref at the
       destination.
@@ -81,20 +96,29 @@ from day one), the mirror cache, and the `local` destination.
       file too open, command exits non-zero, empty output).
 - [ ] **2b ∥ GitHub source.** `internal/adapter/source/github` over `net/http`: `/user/repos` with
       the affiliations the config asks for, pagination by `Link` header, filters (owners, include
-      and exclude globs, forks, archived, private), wikis as extra repos, rate limits that wait on
-      the injected clock. Records: 0003, 0004. Verify: against an `httptest` server replaying
-      recorded-shape responses, never github.com. Token check: the warning 0003 promises when a
-      token can write. If GitHub doesn't expose that reliably for fine-grained tokens, amend 0003
-      with what can be detected.
+      and exclude globs, forks, archived, private), the default branch of each repo, wikis as
+      extra repos, rate limits that wait on the injected clock. GitHub reports `has_wiki` for
+      wikis nobody has written, and cloning one fails: that is a skipped wiki, not a failed repo.
+      Records: 0003, 0004. Verify: against an `httptest` server replaying recorded-shape
+      responses, never github.com. Token checks: the warning 0003 promises when a token can
+      write (if GitHub doesn't expose that reliably for fine-grained tokens, amend 0003 with what
+      can be detected); a warning when the token expires within 14 days, from the expiry header
+      GitHub sends; and a 401 reported as "token rejected or expired", naming the credential.
 - [ ] **2c Authenticated git** (after 2a). Pass the token to git through a credential helper and
-      the child's environment. Records: 0007. Verify: after a fetch through a local smart-HTTP test
-      server that requires auth, the token is in no `.git/config`, URL or argument list.
+      the child's environment, with the helper list reset first. Records: 0007. Verify: after a
+      fetch through a local smart-HTTP test server that requires auth, the token is in no
+      `.git/config`, URL or argument list, and a helper named in a stand-in global config is
+      never called.
 - [ ] **2d Renames and deletions** (after 2b). State file under `$XDG_STATE_HOME/gbu/`: repo ID to
-      cache path, last result per repo, gone-upstream flags. A renamed repo's cache moves; a
-      vanished repo is kept and flagged. Records: 0004, 0006. Verify: tests for a rename, a
-      deletion, and a repo that comes back.
+      cache path and to the path each destination last used, last result per repo and per
+      destination, gone-upstream flags. A renamed repo's cache moves, and so does its folder in
+      a `local` destination; a vanished repo is kept and flagged. A source that fails to list
+      flags nothing as gone. Records: 0004, 0005, 0006. Verify: tests for a rename (one copy at
+      the destination afterwards, under the new name), a deletion, a repo that comes back, and a
+      listing error.
 - [ ] **Owner check:** `./scripts/dev run --dry-run`, then a real run to a local folder with the
-      owner's account. Owner-run, because it reads the real account (AGENTS.md).
+      owner's account. Owner-run, because it reads the real account (AGENTS.md). Confirm a wiki
+      clones with the fine-grained token; if it can't, amend 0003's token advice.
 
 **Gate:** `./scripts/check`.
 **Result:** —
@@ -102,7 +126,9 @@ from day one), the mirror cache, and the `local` destination.
 ## Phase 3 — Run unattended
 
 - [ ] **3a ∥ `gbu status`.** Reads the state file: the last run's time and outcome, failing repos
-      with their errors, repos gone upstream. Verify: golden-output tests from fixture state.
+      with their errors, repos gone upstream. It flags a last successful run older than twice the
+      schedule's interval and exits non-zero for it, so a schedule that stopped firing is visible.
+      Verify: golden-output tests from fixture state, with the injected clock for the stale case.
 - [ ] **3b ∥ Schedules.** `gbu schedule install | remove | status`, from `schedule` and `at`.
       Adapters `schedule/launchd` (a plist in `~/Library/LaunchAgents` with
       `StartCalendarInterval`, and a `PATH` that finds git), `schedule/systemd` (a user service and
@@ -111,34 +137,49 @@ from day one), the mirror cache, and the `local` destination.
       `launchctl`, `systemctl` and `crontab` go through a fake command runner (AGENTS.md).
 - [ ] **3c ∥ Keychain.** `gbu auth set <name> --from-command "<cmd>"`, `gbu auth remove`, and the
       `keychain` source. Adapters `secret/keychain` (runs `/usr/bin/security`),
-      `secret/secrettool`, and `secret/file` (a `0600` file). Records: 0003. Verify: through a fake
-      command runner; the secret never appears in arguments, logs or errors.
-- [ ] **3d Failure notice** (after 3a). An `on_failure` command in the config, run with the summary
-      in environment variables (enough for `osascript` or an `ntfy` curl). Verify: runs only on a
-      failed run, and a failing hook doesn't hide the backup's own exit code.
-- [ ] **Owner check on mbp2015:** install the daily schedule, confirm it runs while logged in and
-      after waking from sleep. With the destination on a NAS share, check for macOS privacy
-      prompts for network or removable volumes.
+      `secret/secrettool`, and `secret/file` (a `0600` file). The secret goes to the store on the
+      child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
+      Records: 0003. Verify: through a fake command runner; the secret never appears in
+      arguments, logs or errors.
+- [ ] **3d Run hooks** (after 3a). `on_failure` and `on_success` commands in the config, run with
+      the summary in environment variables (enough for `osascript`, an `ntfy` curl, or a ping to
+      a dead-man's-switch service such as healthchecks.io, which is what catches a schedule that
+      never fires). Records: a new one, numbered by the orchestrator. Verify: each runs only on
+      its outcome, and a failing hook doesn't hide the backup's own exit code.
+- [ ] **Owner check on mbp2015:** seed the keychain with `gbu auth set` from `op read`, and confirm
+      no secret shows in `ps` while it runs. Install the daily schedule, confirm it runs while
+      logged in and after waking from sleep, and that the scheduled run reads the keychain
+      without a prompt. With the destination on a NAS share, check for macOS privacy prompts for
+      network or removable volumes, and that a run with the share unmounted fails.
+- [ ] **Owner check on Linux** (a VM or a container with systemd is enough): the timer fires,
+      and `secret-tool` or the `0600` file serves the token. If the owner has no Linux machine
+      to try, the README says the Linux schedule and keyring are covered by tests only.
 
 **Gate:** `./scripts/check`.
 **Result:** —
 
 ## Phase 4 — Remote destinations and restore
 
-- [ ] **4a ∥ `git` destination.** `internal/adapter/dest/git`: `push --mirror` to a URL template,
-      with optional `git init --bare` over SSH. Records: 0005, 0007. Verify: push to a `file://`
-      bare repo; the archived refs arrive; a missing target fails with a clear message.
+- [ ] **4a ∥ `git` destination.** `internal/adapter/dest/git`: `push --prune` with explicit
+      refspecs to a URL template, with optional `git init --bare` over SSH. A renamed repo pushes
+      to its new URL, and the old target is left alone and reported. Records: 0005, 0007. Verify:
+      push to a `file://` bare repo; the archived refs arrive and `refs/gbu/incoming/` doesn't; a
+      branch deleted upstream is gone at the target and present under the archive; a missing
+      target fails with a clear message.
 - [ ] **4b ∥ `s3` destination.** `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
-      bare-repo files, new packs only (multipart for large ones), refs last; `endpoint`,
+      bare-repo files, new packs only (multipart for large ones), then one generated
+      `packed-refs` object and `HEAD`, written last; a renamed repo is copied to its new prefix
+      server-side, and the old prefix is removed once the new one is complete; `endpoint`,
       `path_style` and region for non-AWS stores; static credentials from gbu's sources, or the
       SDK's default chain when the config says so. Adds the SDK modules 0008 names to `go.mod`,
       and updates AGENTS.md's Stack line. Records: 0005, 0008. Verify: against an in-memory S3
       fake on `httptest`; an upload interrupted between packs and refs leaves the previous
-      snapshot intact; the configured endpoint and path style reach the fake.
+      snapshot intact; a rename interrupted mid-copy leaves the old prefix whole; the configured
+      endpoint and path style reach the fake.
 - [ ] **4c Restore** (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
       each kind, plus `--before <date>` to list archived refs. Verify: a round trip per
-      destination kind; the restored repo passes `git fsck` and matches the source's refs and
-      archive refs.
+      destination kind; the restored repo passes `git fsck`, matches the source's refs and
+      archive refs, and has the source's default branch checked out.
 
 - [ ] **Owner check:** a backup and restore against a real bucket, AWS and one S3-compatible store
       (B2 or MinIO), to confirm the checksum setting in 0008.
@@ -149,9 +190,12 @@ from day one), the mirror cache, and the `local` destination.
 ## Phase 5 — Integrity and maintenance
 
 - [ ] **5a ∥ `gbu verify`.** `git fsck` on the cache and on `local` destinations; for `s3`, checks
-      that every object the refs need is present. Verify: corrupt a temp repo and an S3 fake, and
-      expect both to be reported.
-- [ ] **5b ∥ Cache repack.** Repack on a configurable interval. S3 sync uploads the new pack,
+      that every object the refs need is present; for every kind, including `git`, compares the
+      destination's refs with the cache's. Verify: corrupt a temp repo and an S3 fake, move a ref
+      at a `git` target, and expect all three to be reported.
+- [ ] **5b ∥ Cache repack.** Repack on a configurable interval, with `git repack --geometric`
+      where the git version has it, so a repack rewrites the small packs and S3 doesn't take the
+      whole repo again. S3 sync uploads the new pack,
       updates refs, then deletes the packs nothing references. Records: amends 0004 and 0005.
       Verify: the destination's object count stays bounded over repeated repacks, and `verify`
       passes after each one.
@@ -168,11 +212,22 @@ from day one), the mirror cache, and the `local` destination.
 ## Phase 6 — First release
 
 - [ ] **6a ∥ Release build.** `scripts/release`: darwin and linux on amd64 and arm64, version from
-      `VERSION` via `-ldflags`, checksums, into `dist/`. The owner tags and publishes. Verify: the
-      darwin/amd64 binary runs `gbu version` on mbp2015 (owner check).
+      `VERSION` via `-ldflags`, checksums, into `dist/`. A `go install` build has no `-ldflags`,
+      so `gbu version` falls back to the module version from `debug.ReadBuildInfo`. The owner
+      tags and publishes. Verify: the darwin/amd64 binary runs `gbu version` on mbp2015 (owner
+      check).
 - [ ] **6b ∥ Docs.** README usage, a config reference generated from the key table (record 0006),
-      recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token.
+      recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token, a
+      dead-man's-switch ping, and installing the unsigned macOS binary past Gatekeeper.
       Verify: a check step fails when the generated reference is out of date.
+- [ ] **6c ∥ Stored shapes after 1.0.** The Pre-release boundary lets gbu discard state that
+      doesn't match; a released gbu can't. Decide and record how the config, the state file, the
+      S3 layout and the `refs/gbu/` namespaces change after `1.0.0` (a version field in the
+      state, at least), and build what that record needs. Records: a new one, numbered by the
+      orchestrator. Verify: a state file from the release before loads.
+- [ ] **Owner, before `1.0.0`:** two weeks of scheduled runs on the machine that will keep the
+      backups, with `gbu status` clean; one restore drill per destination kind in use, into an
+      empty folder, checked by hand.
 - [ ] **Owner:** delete the Pre-release boundary in AGENTS.md, bump to `1.0.0` when ready.
 
 **Gate:** `./scripts/check`.
@@ -196,3 +251,6 @@ One line per entry, dated, newest last.
 - 2026-12-05: plan written; records 0004–0007 proposed for the owner.
 - 2026-12-05: owner chose aws-sdk-go-v2 for S3 ("prefer non-third party") and left the rest to
   the agent's judgment; 0004–0007 accepted, 0008 added. Phase 1 can start.
+- 2026-12-05: plan reviewed before kickoff; owner: "update based on your recommendation and best
+  judgement". 0003–0007 amended (staged fetch, `flock`, `HEAD`, git config kept out, destination
+  rules), steps gained the matching checks, phase 6 gained 6c and a soak before `1.0.0`.
