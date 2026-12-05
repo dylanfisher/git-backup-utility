@@ -1,0 +1,65 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// appDir is the folder gbu uses inside each XDG base folder.
+const appDir = "gbu"
+
+// Env is what config reads from the process environment. It is passed in so tests don't depend
+// on the real environment.
+type Env struct {
+	// Home is the user's home folder, an absolute path. A leading ~ in a config path stands for
+	// it, and the XDG folders default to places inside it.
+	Home string
+	// Getenv returns an environment variable, or "" when it isn't set.
+	Getenv func(key string) string
+}
+
+// OSEnv returns the process's environment and the user's home folder.
+func OSEnv() (Env, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Env{}, fmt.Errorf("find the home folder: %w", err)
+	}
+	return Env{Home: home, Getenv: os.Getenv}, nil
+}
+
+// FilePath returns the config file's default path, $XDG_CONFIG_HOME/gbu/config.json, which
+// is ~/.config/gbu/config.json when the variable isn't set. The --config flag overrides it.
+func FilePath(env Env) (string, error) {
+	dir, err := xdgDir(env, "XDG_CONFIG_HOME", ".config")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config.json"), nil
+}
+
+// StateDir returns the folder for gbu's run state, $XDG_STATE_HOME/gbu, which is
+// ~/.local/state/gbu when the variable isn't set (record 0006).
+func StateDir(env Env) (string, error) {
+	return xdgDir(env, "XDG_STATE_HOME", filepath.Join(".local", "state"))
+}
+
+// DataDir returns the folder for gbu's data, $XDG_DATA_HOME/gbu, which is ~/.local/share/gbu
+// when the variable isn't set. The mirror cache lives inside it (record 0004).
+func DataDir(env Env) (string, error) {
+	return xdgDir(env, "XDG_DATA_HOME", filepath.Join(".local", "share"))
+}
+
+// xdgDir returns gbu's folder inside the XDG base folder that variable names, or inside
+// fallback under the home folder. The XDG spec says a relative value is invalid and must be
+// ignored, so it falls back too.
+func xdgDir(env Env, variable, fallback string) (string, error) {
+	if dir := env.Getenv(variable); filepath.IsAbs(dir) {
+		return filepath.Join(dir, appDir), nil
+	}
+	if !filepath.IsAbs(env.Home) {
+		return "", errors.New("the home folder is unknown or not an absolute path; set HOME or " + variable)
+	}
+	return filepath.Join(env.Home, fallback, appDir), nil
+}
