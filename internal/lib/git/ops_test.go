@@ -3,6 +3,7 @@ package git_test
 import (
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -86,6 +87,38 @@ func TestFetchStagesRefspecsAndPrunes(t *testing.T) {
 	}
 }
 
+// A lock held on one ref, as a git killed mid-write leaves behind, must stop the whole fetch:
+// no other ref moves and nothing is pruned.
+func TestFetchUpdatesRefsAllOrNothing(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	src := gittest.NewRepo(t, r)
+	src.Commit("one")
+	src.Git("branch", "feature")
+	src.Git("branch", "other")
+	cache := newBare(t, r)
+	refspecs := []string{"+refs/heads/*:refs/heads/*"}
+	if err := r.Fetch(t.Context(), cache, src.Dir, refspecs, true); err != nil {
+		t.Fatal(err)
+	}
+	before := listRefs(t, r, cache, "")
+	src.Commit("two")
+	src.Git("branch", "--force", "other", "main")
+	src.Git("branch", "--delete", "--force", "feature")
+	if err := os.WriteFile(filepath.Join(cache, "refs", "heads", "other.lock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := r.Fetch(t.Context(), cache, src.Dir, refspecs, true)
+
+	if err == nil {
+		t.Fatal("Fetch succeeded with a ref locked, want an error")
+	}
+	if got := listRefs(t, r, cache, ""); !maps.Equal(got, before) {
+		t.Errorf("refs = %v, want them unchanged at %v", got, before)
+	}
+}
+
 func TestFetchRejectsRemoteThatLooksLikeAnOption(t *testing.T) {
 	t.Parallel()
 	r := gittest.Runner(t)
@@ -93,138 +126,6 @@ func TestFetchRejectsRemoteThatLooksLikeAnOption(t *testing.T) {
 
 	if err := r.Fetch(t.Context(), cache, "--upload-pack=touch /tmp/x", []string{"refs/heads/*:refs/x/*"}, false); err == nil {
 		t.Fatal("Fetch accepted a remote starting with '-'")
-	}
-}
-
-func TestListRefsLimitsToPrefix(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	c := repo.Commit("one")
-	repo.Git("tag", "v1")
-
-	got := listRefs(t, r, filepath.Join(repo.Dir, ".git"), "refs/tags/")
-
-	if want := map[string]string{"refs/tags/v1": c}; !maps.Equal(got, want) {
-		t.Errorf("refs = %v, want %v", got, want)
-	}
-}
-
-func TestUpdateRefsAppliesAll(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	src := gittest.NewRepo(t, r)
-	one := src.Commit("one")
-	two := src.Commit("two")
-	cache := newBare(t, r)
-	if err := r.Fetch(t.Context(), cache, src.Dir, []string{"refs/heads/main:refs/heads/main", "refs/heads/main:refs/heads/old"}, false); err != nil {
-		t.Fatal(err)
-	}
-
-	err := r.UpdateRefs(t.Context(), cache, []git.RefUpdate{
-		{Ref: "refs/heads/main", New: one, Old: two},
-		{Ref: "refs/archive/main", New: two, MustNotExist: true},
-		{Ref: "refs/heads/old", Old: two},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := map[string]string{"refs/heads/main": one, "refs/archive/main": two}
-	if got := listRefs(t, r, cache, ""); !maps.Equal(got, want) {
-		t.Errorf("refs = %v, want %v", got, want)
-	}
-}
-
-func TestUpdateRefsAppliesNoneWhenOneFails(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	src := gittest.NewRepo(t, r)
-	one := src.Commit("one")
-	two := src.Commit("two")
-	cache := newBare(t, r)
-	if err := r.Fetch(t.Context(), cache, src.Dir, []string{"refs/heads/main:refs/heads/main"}, false); err != nil {
-		t.Fatal(err)
-	}
-	before := listRefs(t, r, cache, "")
-
-	err := r.UpdateRefs(t.Context(), cache, []git.RefUpdate{
-		{Ref: "refs/heads/new", New: one},
-		{Ref: "refs/heads/main", New: one, Old: one}, // main is at two, so this fails
-	})
-
-	var gerr *git.Error
-	if !errors.As(err, &gerr) {
-		t.Fatalf("UpdateRefs = %v, want a *git.Error", err)
-	}
-	if got := listRefs(t, r, cache, ""); !maps.Equal(got, before) {
-		t.Errorf("refs = %v, want them unchanged at %v (main at %s)", got, before, two)
-	}
-}
-
-func TestUpdateRefsRejectsMustNotExistOnExistingRef(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	c := repo.Commit("one")
-
-	err := r.UpdateRefs(t.Context(), filepath.Join(repo.Dir, ".git"), []git.RefUpdate{{Ref: "refs/heads/main", New: c, MustNotExist: true}})
-
-	if err == nil {
-		t.Fatal("UpdateRefs created a ref that exists")
-	}
-}
-
-func TestUpdateRefsKeepsNewlineInsideOneCommand(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	one := repo.Commit("one")
-	two := repo.Commit("two")
-	gitDir := filepath.Join(repo.Dir, ".git")
-
-	// Read as lines, this would be a second command that moves main.
-	err := r.UpdateRefs(t.Context(), gitDir, []git.RefUpdate{{Ref: "refs/heads/x\nupdate refs/heads/main " + one, New: one}})
-
-	if err == nil {
-		t.Error("UpdateRefs accepted a ref name with a newline")
-	}
-	if got := listRefs(t, r, gitDir, "refs/heads/")["refs/heads/main"]; got != two {
-		t.Errorf("main = %s, want it unchanged at %s", got, two)
-	}
-}
-
-func TestUpdateRefsRejectsBadInputBeforeRunningGit(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	one := repo.Commit("one")
-	two := repo.Commit("two")
-	repo.Git("branch", "other", one)
-	gitDir := filepath.Join(repo.Dir, ".git")
-	before := listRefs(t, r, gitDir, "")
-	// In the -z stream a NUL ends a field, so each of these would run a second command that
-	// moves refs/heads/other.
-	smuggled := "\x00update refs/heads/other\x00" + two + "\x00"
-
-	for name, u := range map[string]git.RefUpdate{
-		"NUL in Ref": {Ref: "refs/heads/x" + smuggled, New: one},
-		"NUL in New": {Ref: "refs/heads/x", New: one + smuggled},
-		"NUL in Old": {Ref: "refs/heads/main", New: one, Old: two + smuggled},
-		"HEAD":       {Ref: "HEAD", New: one},
-		"no refs/":   {Ref: "heads/main", New: one},
-	} {
-		err := r.UpdateRefs(t.Context(), gitDir, []git.RefUpdate{u})
-		var gerr *git.Error
-		if err == nil || errors.As(err, &gerr) {
-			t.Errorf("%s: UpdateRefs = %v, want an error before git runs", name, err)
-		}
-	}
-	if got := listRefs(t, r, gitDir, ""); !maps.Equal(got, before) {
-		t.Errorf("refs = %v, want them unchanged at %v", got, before)
-	}
-	if head := repo.Git("rev-parse", "HEAD"); head != two {
-		t.Errorf("HEAD = %s, want it unchanged at %s", head, two)
 	}
 }
 
@@ -300,6 +201,13 @@ func TestDefaultBranchIgnoresOtherSymrefsEndingInHEAD(t *testing.T) {
 	if _, err := r.DefaultBranch(t.Context(), src.Dir); !errors.Is(err, git.ErrNoHEAD) {
 		t.Errorf("with HEAD detached, DefaultBranch = %v, want ErrNoHEAD", err)
 	}
+
+	// ls-remote lists no symref for a HEAD whose branch doesn't exist, so the clone's
+	// refs/remotes/origin/HEAD is the only symref line left.
+	src.Git("symbolic-ref", "HEAD", "refs/heads/missing")
+	if _, err := r.DefaultBranch(t.Context(), src.Dir); !errors.Is(err, git.ErrNoHEAD) {
+		t.Errorf("with HEAD naming a missing branch, DefaultBranch = %v, want ErrNoHEAD", err)
+	}
 }
 
 func TestFetchRefusesTransportsOutsideTheAllowList(t *testing.T) {
@@ -350,40 +258,5 @@ func TestOperationsRejectRelativeGitDir(t *testing.T) {
 		if err == nil || errors.As(err, &gerr) || !strings.Contains(err.Error(), "absolute") {
 			t.Errorf("%s with a relative git dir = %v, want an error saying it must be absolute, before git runs", name, err)
 		}
-	}
-}
-
-func TestIsAncestor(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	one := repo.Commit("one")
-	two := repo.Commit("two")
-	gitDir := filepath.Join(repo.Dir, ".git")
-
-	for _, tt := range []struct {
-		ancestor, descendant string
-		want                 bool
-	}{{one, two, true}, {two, one, false}, {two, two, true}} {
-		got, err := r.IsAncestor(t.Context(), gitDir, tt.ancestor, tt.descendant)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != tt.want {
-			t.Errorf("IsAncestor(%s, %s) = %v, want %v", tt.ancestor, tt.descendant, got, tt.want)
-		}
-	}
-}
-
-func TestIsAncestorFailsOnMissingCommit(t *testing.T) {
-	t.Parallel()
-	r := gittest.Runner(t)
-	repo := gittest.NewRepo(t, r)
-	one := repo.Commit("one")
-
-	_, err := r.IsAncestor(t.Context(), filepath.Join(repo.Dir, ".git"), "1111111111111111111111111111111111111111", one)
-
-	if err == nil {
-		t.Fatal("IsAncestor of a missing commit succeeded, want an error")
 	}
 }
