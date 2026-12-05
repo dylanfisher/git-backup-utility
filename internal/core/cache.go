@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
@@ -97,5 +99,25 @@ func (c *cache) stage(ctx context.Context, repo Repo, gitDir string) (Repo, erro
 			// A HEAD outside refs/heads/ names no branch, which is the same as none.
 		}
 	}
+	if err := c.clearStaging(ctx, gitDir); err != nil {
+		return repo, err
+	}
 	return repo, c.git.Fetch(ctx, gitDir, repo.CloneURL, stagingRefspecs, true)
+}
+
+// clearStaging deletes every staged ref before a fetch. Fetch is atomic, so a stale staged
+// refs/heads/a would fail, on every run, the fetch of an upstream that replaced branch a with
+// a/b. Staging means something only right after a fetch that succeeded, so emptying it loses
+// nothing: the live refs still hold every commit that matters, and the fetch finds the objects
+// it already has.
+func (c *cache) clearStaging(ctx context.Context, gitDir string) error {
+	staged, err := c.git.ListRefs(ctx, gitDir, RefsIncoming)
+	if err != nil {
+		return err
+	}
+	var updates []git.RefUpdate
+	for _, ref := range slices.Sorted(maps.Keys(staged)) {
+		updates = append(updates, git.RefUpdate{Ref: ref, Old: staged[ref]})
+	}
+	return c.git.UpdateRefs(ctx, gitDir, updates)
 }

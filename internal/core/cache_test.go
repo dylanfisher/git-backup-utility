@@ -98,7 +98,7 @@ func TestRunFailedFetchChangesNoRefs(t *testing.T) {
 	f := newFixture(t)
 	f.up.Commit("one")
 	f.run()
-	before := f.refs("")
+	before := f.kept()
 	if err := os.RemoveAll(f.up.Dir); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestRunFailedFetchChangesNoRefs(t *testing.T) {
 	if s.Repos[0].Status != core.StatusFailed {
 		t.Errorf("status = %s, want failed", s.Repos[0].Status)
 	}
-	if after := f.refs(""); !maps.Equal(before, after) {
+	if after := f.kept(); !maps.Equal(before, after) {
 		t.Errorf("refs changed from %v to %v", before, after)
 	}
 }
@@ -162,13 +162,13 @@ func TestCrashAfterTransactionIsANoOp(t *testing.T) {
 	if _, err := c.Apply(t.Context(), f.cacheDir()); err != nil {
 		t.Fatal(err)
 	}
-	before := f.refs("")
+	before := f.kept()
 
 	s := f.run()
 	if r := s.Repos[0]; r.Changed != 0 || len(r.Archived) != 0 {
 		t.Errorf("Changed = %d, Archived = %v, want nothing", r.Changed, r.Archived)
 	}
-	if after := f.refs(""); !maps.Equal(before, after) {
+	if after := f.kept(); !maps.Equal(before, after) {
 		t.Errorf("refs changed from %v to %v", before, after)
 	}
 }

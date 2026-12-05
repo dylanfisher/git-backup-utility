@@ -60,7 +60,9 @@ config asks for it.
 
 **Staged fetch.** A fetch never writes the live refs. It fetches `refs/heads/*` and
 `refs/tags/*` with `--prune` into a staging namespace, `refs/gbu/incoming/heads/*` and
-`refs/gbu/incoming/tags/*`, kept apart so a branch and a tag may share a name. gbu then compares
+`refs/gbu/incoming/tags/*`, kept apart so a branch and a tag may share a name. Staging is
+emptied before each fetch: the fetch is atomic, so a stale staged `refs/heads/a` would fail,
+on every run, the fetch of an upstream that replaced branch `a` with `a/b`. gbu then compares
 staging with the live refs and applies the difference in one `git update-ref --stdin`
 transaction, which takes effect in full or not at all. Every update and delete names the old
 object and every create requires the ref to be absent, so a ref someone else changed meanwhile

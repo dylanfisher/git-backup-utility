@@ -2,7 +2,9 @@ package core_test
 
 import (
 	"log/slog"
+	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +100,15 @@ func (f *fixture) refs(prefix string) map[string]string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	return refs
+}
+
+// kept returns the cache repo's live and archive refs: every ref but staging, which each fetch
+// empties and fills again.
+func (f *fixture) kept() map[string]string {
+	f.t.Helper()
+	refs := f.refs("")
+	maps.DeleteFunc(refs, func(ref, _ string) bool { return strings.HasPrefix(ref, core.RefsIncoming) })
 	return refs
 }
 
