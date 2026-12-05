@@ -43,9 +43,15 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 	}
 
 	want := Config{
-		Sources: []Source{{Name: "my-repos", Settings: ListSource{Repos: []string{
-			"https://github.com/you/project.git", "/home/u/code/notes",
-		}}}},
+		Sources: []Source{
+			{Name: "my-github", Settings: GitHubSource{
+				Credential: "github", Affiliations: []string{"owner"},
+				Forks: true, Archived: true, Private: true, Wikis: true,
+			}},
+			{Name: "my-repos", Settings: ListSource{Repos: []string{
+				"https://github.com/you/project.git", "/home/u/code/notes",
+			}}},
+		},
 		Destinations: []Destination{{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}}},
 		Concurrency:  4,
 	}
