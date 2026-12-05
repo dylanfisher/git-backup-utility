@@ -12,15 +12,16 @@ import (
 
 var _ core.Source = (*Source)(nil)
 
-// Source is a fake core.Source that returns the repos it was made with, or the error set by
-// Fail.
+// Source is a fake core.Source that returns the repos it was made with, the error set by
+// Fail, or both after FailPartly.
 type Source struct {
 	name  string
 	repos []core.Repo
 
-	mu    sync.Mutex
-	err   error
-	calls int
+	mu      sync.Mutex
+	err     error
+	partial bool
+	calls   int
 }
 
 // NewSource returns a fake source called name that lists repos.
@@ -32,14 +33,22 @@ func NewSource(name string, repos ...core.Repo) *Source {
 func (s *Source) Fail(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.err = err
+	s.err, s.partial = err, false
+}
+
+// FailPartly makes every later List return the repos together with err, as a source does when
+// part of its listing failed.
+func (s *Source) FailPartly(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err, s.partial = err, true
 }
 
 // Name returns the name the fake was made with.
 func (s *Source) Name() string { return s.name }
 
-// List returns a copy of the repos, the error set by Fail, or the context's error if it is
-// done. Every call counts toward Calls.
+// List returns a copy of the repos, the error set by Fail, both after FailPartly, or the
+// context's error if it is done. Every call counts toward Calls.
 func (s *Source) List(ctx context.Context) ([]core.Repo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -47,10 +56,10 @@ func (s *Source) List(ctx context.Context) ([]core.Repo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s.err != nil {
+	if s.err != nil && !s.partial {
 		return nil, s.err
 	}
-	return slices.Clone(s.repos), nil
+	return slices.Clone(s.repos), s.err
 }
 
 // Calls returns how many times List was called.

@@ -49,6 +49,20 @@ func TestSourceFails(t *testing.T) {
 	}
 }
 
+func TestSourceFailsPartly(t *testing.T) {
+	want := errors.New("page 2 failed")
+	a := core.Repo{Host: "h", Owner: "o", Name: "a"}
+	s := coretest.NewSource("src", a)
+	s.FailPartly(want)
+	got, err := s.List(t.Context())
+	if !errors.Is(err, want) {
+		t.Errorf("List() error = %v, want %v", err, want)
+	}
+	if len(got) != 1 || got[0] != a {
+		t.Errorf("List() repos = %v, want [%v] along with the error", got, a)
+	}
+}
+
 func TestSourceHonorsCanceledContext(t *testing.T) {
 	s := coretest.NewSource("src", core.Repo{Host: "h", Owner: "o", Name: "a"})
 	ctx, cancel := context.WithCancel(t.Context())
