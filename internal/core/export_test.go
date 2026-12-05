@@ -7,6 +7,9 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
+// WithoutUserinfo exposes withoutUserinfo for its table test.
+var WithoutUserinfo = withoutUserinfo
+
 // Cache exposes the cache's two stages, so a test can stop a run between the staged fetch and
 // the ref transaction, as a crash would.
 type Cache = cache

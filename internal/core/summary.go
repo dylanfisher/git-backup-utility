@@ -34,7 +34,10 @@ type Summary struct {
 	Canceled bool
 	// Sources has one entry per source, in the order the run was given them.
 	Sources []SourceResult
-	// Repos has one entry per cache path, in the order the sources listed them.
+	// Repos has one entry per listed repo, in the order the sources listed them. A repo listed
+	// again with the same cache path and clone URL shares the first entry; one that clashes with
+	// an earlier entry, by a different clone URL or a path that differs only in letter case, gets
+	// a failed entry of its own and is not backed up.
 	Repos []RepoResult
 }
 
@@ -78,8 +81,8 @@ type RepoResult struct {
 	// read it from the remote. DefaultBranch is empty when the remote reports none, or names a
 	// branch the fetch didn't bring.
 	Repo Repo
-	// Sources names every source that listed a repo at this cache path. A repo listed more than
-	// once is fetched once, from the first listing.
+	// Sources names every source that listed this repo with this cache path and clone URL. The
+	// repo is fetched once however many times it was listed.
 	Sources []string
 	// CachePath is the absolute path of the repo's cache repo. Empty when Repo.Path failed.
 	CachePath string

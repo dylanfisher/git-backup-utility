@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
@@ -104,11 +105,12 @@ func (o RunOptions) check() error {
 	return nil
 }
 
-// list asks every source for its repos and returns one result per cache path, each with a
+// list asks every source for its repos and returns one result per listing, each with a
 // skipped entry per destination, plus the indexes of the results to back up. A repo whose
-// Path fails is a failed result that isn't queued. A repo listed again at a path already seen
-// adds its source's name to the first result and is otherwise dropped, so no two workers ever
-// fetch into one cache repo.
+// Path fails is a failed result that isn't queued. A repo listed again with the same path and
+// clone URL adds its source's name to the first result and is otherwise dropped. One whose
+// path matches an earlier one only when letter case is ignored, or whose clone URL differs, is
+// a failed result that isn't queued. So no two workers ever fetch into one cache repo.
 func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []int) {
 	sources := make([]SourceResult, len(o.Sources))
 	var repos []RepoResult
@@ -133,17 +135,25 @@ func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []i
 				continue
 			}
 			res.CachePath = filepath.Join(o.CacheRoot, rel)
-			if i, ok := seen[res.CachePath]; ok {
-				if first := &repos[i]; !slices.Contains(first.Sources, src.Name()) {
-					first.Sources = append(first.Sources, src.Name())
+			// Lowercased, because a case-insensitive disk (the macOS default) holds paths that
+			// differ only in case in one folder, and two fetches into it would collide.
+			key := strings.ToLower(res.CachePath)
+			if i, ok := seen[key]; ok {
+				first := &repos[i]
+				if res.CachePath == first.CachePath && repo.CloneURL == first.Repo.CloneURL {
+					if !slices.Contains(first.Sources, src.Name()) {
+						first.Sources = append(first.Sources, src.Name())
+					}
+					continue
 				}
-				if repo.CloneURL != repos[i].Repo.CloneURL {
-					o.Log.Warn("repo listed twice with different URLs; fetching from the first",
-						"repo", rel, "first", repos[i].Sources[0], "again", src.Name())
-				}
+				res.Status, res.Err = StatusFailed, fmt.Errorf(
+					"%s from %s clashes with %s from %s, listed first: both back up to one cache folder (letter case aside), so only the first is backed up",
+					rel, withoutUserinfo(repo.CloneURL), first.CachePath, withoutUserinfo(first.Repo.CloneURL))
+				o.Log.Error("repo", "source", src.Name(), "err", res.Err)
+				repos = append(repos, res)
 				continue
 			}
-			seen[res.CachePath] = len(repos)
+			seen[key] = len(repos)
 			queue = append(queue, len(repos))
 			repos = append(repos, res)
 		}
@@ -233,4 +243,25 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 		}
 		dr.Status = StatusOK
 	}
+}
+
+// withoutUserinfo returns a clone URL without its userinfo, which can hold a password, for
+// error messages. It cuts through the last "@" after the scheme, wherever it is, so a password
+// holding "/" leaves nothing behind. A local path is returned as it is.
+func withoutUserinfo(cloneURL string) string {
+	if i := strings.Index(cloneURL, "://"); i >= 0 {
+		rest := cloneURL[i+3:]
+		if at := strings.LastIndexByte(rest, '@'); at >= 0 {
+			return cloneURL[:i+3] + rest[at+1:]
+		}
+		return cloneURL
+	}
+	// scp-style user@host:path: git's rule is a ':' with no '/' before it.
+	colon, slash := strings.IndexByte(cloneURL, ':'), strings.IndexByte(cloneURL, '/')
+	if colon >= 0 && (slash < 0 || colon < slash) {
+		if at := strings.LastIndexByte(cloneURL[:colon], '@'); at >= 0 {
+			return cloneURL[at+1:]
+		}
+	}
+	return cloneURL
 }

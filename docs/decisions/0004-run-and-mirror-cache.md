@@ -97,8 +97,12 @@ default), then brings each destination up to date from the cache.
   then each destination in turn. Up to the concurrency limit of repos are in flight at once, so
   a destination receives several repos at the same time but never a repo mid-transaction, and
   destinations start filling while other repos still fetch.
-- Repos are matched by cache path. A repo that two sources list, or one source lists twice, is
-  fetched once, from the first listing, and the summary names every source that listed it.
+- Repos are matched by cache path. A repo that two sources list, or one source lists twice,
+  with the same path and clone URL is fetched once, and the summary names every source that
+  listed it. A later listing whose path matches an earlier one but whose clone URL differs, or
+  whose path differs only in letter case (one folder on a case-insensitive disk, the macOS
+  default), is a conflict: the first listing is backed up, the later one fails with an error
+  naming both URLs without their userinfo, and the run exits non-zero.
 - A repo whose fetch or ref transaction failed isn't sent to destinations in that run. The cache
   then holds nothing a destination lacks from the last run that reached it, and a cache that
   was lost and recreated is never pushed over a full destination.
