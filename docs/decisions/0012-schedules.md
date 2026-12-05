@@ -34,7 +34,11 @@ on macOS and systemd on Linux, and on any other OS asks for the key.
 
 **The job.** The entry runs `<gbu> run --config <config>`, both absolute: `<gbu>` is
 `os.Executable()` and `<config>` the config path the install used. `install` refuses a gbu under
-a `go-build` folder, since `go run` deletes its binary on exit. The entry sets `PATH` to the
+a `go-build` folder, since `go run` deletes its binary on exit. It also refuses a control
+character in any argument, variable or the log path: a newline ends a crontab line and starts
+a new unit file directive, so a config path holding one could add an entry of its own. The check
+is one function in the CLI, run before anything is written, rather than one escape per adapter
+that each has to get right. The entry sets `PATH` to the
 installing shell's PATH, with relative and repeated entries dropped, and `install` fails if no
 `git` is on it: the scheduled run then finds the same git, and the same tools a credential
 command uses. Each of `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` that is set to an

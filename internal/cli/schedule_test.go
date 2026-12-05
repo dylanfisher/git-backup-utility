@@ -124,6 +124,54 @@ func TestScheduleInstallRefusesATemporaryBuild(t *testing.T) {
 	}
 }
 
+// A newline would end a crontab line or start a new unit file directive, so a path with one
+// could add a second, unintended entry. Any control character is refused before anything is
+// written.
+func TestScheduleInstallRefusesControlCharacters(t *testing.T) {
+	t.Parallel()
+	const injected = "x\n* * * * * touch /tmp/pwned"
+	for name, change := range map[string]func(t *testing.T, st *scheduleTest){
+		"config path": func(t *testing.T, st *scheduleTest) {
+			dir := filepath.Join(st.dir, injected)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			moved := filepath.Join(dir, "config.json")
+			if err := os.Rename(st.config, moved); err != nil {
+				t.Fatal(err)
+			}
+			st.config = moved
+		},
+		"PATH entry": func(_ *testing.T, st *scheduleTest) {
+			st.env["PATH"] = "/" + injected + ":" + st.bin
+		},
+		"XDG value": func(_ *testing.T, st *scheduleTest) {
+			st.env["XDG_STATE_HOME"] = filepath.Join(st.dir, injected)
+		},
+		"tab": func(_ *testing.T, st *scheduleTest) {
+			st.env["XDG_CONFIG_HOME"] = "/x\ty"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := newScheduleTest(t, "")
+			change(t, st)
+
+			code, _, stderr := st.run(t, "install")
+
+			if code != ExitFailed || !strings.Contains(stderr, "control character") {
+				t.Errorf("exit = %d, stderr = %q; want 1 and a message about the control character", code, stderr)
+			}
+			if _, ok := st.sched.Job(); ok {
+				t.Error("a job was installed")
+			}
+			if _, err := os.Stat(filepath.Join(st.dir, "state")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("Stat(state folder) = %v, want nothing created", err)
+			}
+		})
+	}
+}
+
 func TestScheduleInstallNeedsGitOnPath(t *testing.T) {
 	t.Parallel()
 	st := newScheduleTest(t, "")

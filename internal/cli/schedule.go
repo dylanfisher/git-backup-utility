@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -174,8 +175,15 @@ func scheduleJob(o Options, path string, schedule config.Schedule) (core.Job, er
 }
 
 // checkInstallable fails for a job that could never run: one whose gbu is a temporary go run
-// build, deleted when it exits, or whose PATH has no git.
+// build, deleted when it exits, or whose PATH has no git. It also refuses a control character in
+// any word of the job: a newline ends a crontab line or starts a new unit file directive, so a
+// path holding one could add an entry of its own (record 0012).
 func checkInstallable(job core.Job, env config.Env) error {
+	for _, w := range slices.Concat(job.Args, job.Env, []string{job.LogFile}) {
+		if strings.IndexFunc(w, unicode.IsControl) >= 0 {
+			return fmt.Errorf("%q holds a control character, which a scheduler entry can't hold; use a path without one", w)
+		}
+	}
 	if strings.Contains(job.Args[0], string(filepath.Separator)+"go-build") {
 		return fmt.Errorf("gbu is running from a temporary build (%s); install it with go install or a release, and run that gbu", job.Args[0])
 	}
