@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/lock"
@@ -36,6 +37,32 @@ func TestAcquireWhileHeldFails(t *testing.T) {
 		t.Fatalf("second Acquire() error = %v, want ErrLocked", err)
 	}
 	release(t, first)
+
+	again, err := lock.Acquire(path)
+	if err != nil {
+		t.Fatalf("Acquire() after Release error: %v", err)
+	}
+	release(t, again)
+}
+
+// A copy of the descriptor, such as a child forked by another goroutine holds until it execs,
+// doesn't keep the lock after Release.
+func TestReleaseDropsLockHeldByCopies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.lock")
+	l, err := lock.Acquire(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup, err := syscall.Dup(lock.Fd(l))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := syscall.Close(dup); err != nil {
+			t.Error(err)
+		}
+	}()
+	release(t, l)
 
 	again, err := lock.Acquire(path)
 	if err != nil {
