@@ -1,0 +1,213 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/lock"
+)
+
+// RunOptions configures Run. Every field is required unless its comment says otherwise.
+type RunOptions struct {
+	// Git runs every git command.
+	Git *git.Runner
+	// CacheRoot is the absolute directory that holds the cache repos (record 0004). It is
+	// created if missing.
+	CacheRoot string
+	// LockPath is the file Run locks so two runs can't overlap. It and its directory are
+	// created if missing.
+	LockPath string
+	// Sources list the repos to back up. A source may leave Repo.DefaultBranch empty; the run
+	// then reads it from the remote.
+	Sources []Source
+	// Destinations receive every repo from the cache. None is valid: the run fills the cache.
+	Destinations []Destination
+	// Concurrency is how many repos are fetched and sent to destinations at once. The config
+	// limits it to 1–64; Run refuses less than 1.
+	Concurrency int
+	// Clock dates the archive refs and the summary.
+	Clock clock.Clock
+	// Log receives a line per repo and per failure.
+	Log *slog.Logger
+	// DryRun lists the sources and reports what the run would fetch and update, as
+	// StatusPlanned, without taking the lock, touching the network beyond the listing, or
+	// writing anything. Optional.
+	DryRun bool
+}
+
+// Run backs up every repo the sources list (record 0004). It takes the lock, lists every
+// source, then works on up to Concurrency repos at once: each repo is fetched into the cache,
+// its refs are updated in one transaction, and then each destination is updated from the
+// cache, one after another.
+//
+// A failure in one source, repo or destination is recorded in the summary and the run goes on;
+// Summary.Failed reports it. A canceled ctx stops the run from starting new work, and Run
+// returns, once every git it started has exited, with Summary.Canceled set. The error is only
+// for a run that couldn't start: invalid options, or the lock, which is held when the error
+// wraps lock.ErrLocked.
+func Run(ctx context.Context, opts RunOptions) (Summary, error) {
+	if err := opts.check(); err != nil {
+		return Summary{}, err
+	}
+	if !opts.DryRun {
+		l, err := lock.Acquire(opts.LockPath)
+		if errors.Is(err, lock.ErrLocked) {
+			return Summary{}, fmt.Errorf("another gbu run is in progress: %w", err)
+		}
+		if err != nil {
+			return Summary{}, err
+		}
+		defer func() {
+			if err := l.Release(); err != nil {
+				opts.Log.Error("release the run lock", "err", err)
+			}
+		}()
+	}
+
+	s := Summary{Started: opts.Clock.Now(), DryRun: opts.DryRun}
+	var queue []int
+	s.Sources, s.Repos, queue = opts.list(ctx)
+	if opts.DryRun {
+		for _, i := range queue {
+			s.Repos[i].Status = StatusPlanned
+			for d := range s.Repos[i].Destinations {
+				s.Repos[i].Destinations[d].Status = StatusPlanned
+			}
+		}
+	} else {
+		w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
+		w.runAll(ctx, s.Repos, queue)
+	}
+	s.Canceled = ctx.Err() != nil
+	s.Finished = opts.Clock.Now()
+	return s, nil
+}
+
+func (o RunOptions) check() error {
+	switch {
+	case o.Git == nil, o.Clock == nil, o.Log == nil:
+		return errors.New("run: Git, Clock and Log are required")
+	case !filepath.IsAbs(o.CacheRoot):
+		return fmt.Errorf("run: cache root %q must be an absolute path", o.CacheRoot)
+	case o.LockPath == "":
+		return errors.New("run: lock path is required")
+	case o.Concurrency < 1:
+		return fmt.Errorf("run: concurrency must be at least 1, got %d", o.Concurrency)
+	}
+	return nil
+}
+
+// list asks every source for its repos and returns one result per cache path, each with a
+// skipped entry per destination, plus the indexes of the results to back up. A repo whose
+// Path fails is a failed result that isn't queued. A repo listed again at a path already seen
+// adds its source's name to the first result and is otherwise dropped, so no two workers ever
+// fetch into one cache repo.
+func (o RunOptions) list(ctx context.Context) ([]SourceResult, []RepoResult, []int) {
+	sources := make([]SourceResult, len(o.Sources))
+	var repos []RepoResult
+	var queue []int
+	seen := map[string]int{}
+	for si, src := range o.Sources {
+		listed, err := src.List(ctx)
+		sources[si] = SourceResult{Name: src.Name(), Listed: len(listed), Err: err}
+		if err != nil {
+			o.Log.Error("list repos", "source", src.Name(), "err", err)
+		}
+		for _, repo := range listed {
+			res := RepoResult{Repo: repo, Sources: []string{src.Name()}, Status: StatusSkipped}
+			for _, d := range o.Destinations {
+				res.Destinations = append(res.Destinations, DestResult{Name: d.Name(), Status: StatusSkipped})
+			}
+			rel, err := repo.Path()
+			if err != nil {
+				res.Status, res.Err = StatusFailed, err
+				o.Log.Error("repo", "source", src.Name(), "err", err)
+				repos = append(repos, res)
+				continue
+			}
+			res.CachePath = filepath.Join(o.CacheRoot, rel)
+			if i, ok := seen[res.CachePath]; ok {
+				if first := &repos[i]; !slices.Contains(first.Sources, src.Name()) {
+					first.Sources = append(first.Sources, src.Name())
+				}
+				if repo.CloneURL != repos[i].Repo.CloneURL {
+					o.Log.Warn("repo listed twice with different URLs; fetching from the first",
+						"repo", rel, "first", repos[i].Sources[0], "again", src.Name())
+				}
+				continue
+			}
+			seen[res.CachePath] = len(repos)
+			queue = append(queue, len(repos))
+			repos = append(repos, res)
+		}
+	}
+	return sources, repos, queue
+}
+
+// worker backs up queued repos, writing each one's outcome into its own result.
+type worker struct {
+	opts  RunOptions
+	cache *cache
+}
+
+// runAll backs up the repos at the queued indexes, up to Concurrency at once, and returns once
+// every one it started has finished. After ctx is canceled no new repo starts.
+func (w worker) runAll(ctx context.Context, repos []RepoResult, queue []int) {
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(w.opts.Concurrency, len(queue)) {
+		wg.Go(func() {
+			for i := range jobs {
+				w.backup(ctx, &repos[i])
+			}
+		})
+	}
+feed:
+	for _, i := range queue {
+		select {
+		case jobs <- i:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+// backup fetches one repo into the cache and, when that succeeded, updates each destination
+// from it. Destinations of a repo whose fetch failed are skipped: the cache holds nothing they
+// lack from the last run that reached them.
+func (w worker) backup(ctx context.Context, res *RepoResult) {
+	if ctx.Err() != nil {
+		return
+	}
+	log := w.opts.Log.With("repo", res.CachePath)
+	repo, a, err := w.cache.update(ctx, res.Repo, res.CachePath)
+	res.Repo = repo
+	if err != nil {
+		res.Status, res.Err = StatusFailed, err
+		log.Error("fetch", "err", err)
+		return
+	}
+	res.Status, res.Archived, res.Changed = StatusOK, a.archived, a.changed
+	log.Info("fetched", "changed", a.changed, "archived", len(a.archived))
+	for i, d := range w.opts.Destinations {
+		if ctx.Err() != nil {
+			return
+		}
+		dr := &res.Destinations[i]
+		if err := d.Update(ctx, repo, res.CachePath); err != nil {
+			dr.Status, dr.Err = StatusFailed, err
+			log.Error("update destination", "destination", d.Name(), "err", err)
+			continue
+		}
+		dr.Status = StatusOK
+	}
+}

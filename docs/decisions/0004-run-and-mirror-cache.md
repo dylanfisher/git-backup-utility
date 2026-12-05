@@ -17,8 +17,14 @@ is the loss a backup exists to prevent. gbu also copies each repo to several des
 `gc.auto=0`, `fetch.unpackLimit=1` and the `files` ref format. The unpack limit makes every fetch
 land as one pack file, never as loose objects, so "the new pack files" is everything a fetch
 added ([0005](0005-destination-kinds.md) uploads exactly those to S3). `HEAD` points at the
-repo's default branch, which the source reports, so a clone of any copy checks that branch out.
-GitHub's `refs/pull/*` is left out unless the config asks for it.
+repo's default branch, so a clone of any copy checks that branch out. The source reports the
+default branch, or leaves it empty, and then the run reads it from the remote's `HEAD` during
+that repo's fetch, so listing needs no network and one unreachable repo can't fail a source.
+When the remote reports none (an empty repo, a detached `HEAD`), or names a branch the fetch
+didn't bring, the repo is still backed up, `HEAD` stays where it was, and destinations are told
+there is no default branch, so they leave theirs alone too: a `HEAD` naming a missing branch
+would leave every clone with nothing checked out. GitHub's `refs/pull/*` is left out unless the
+config asks for it.
 
 **Naming a `list` repo.** A `list` source has only a URL or a path, so gbu derives
 `<host>/<owner>/<name>` from it, the same way on every run:
@@ -53,27 +59,61 @@ GitHub's `refs/pull/*` is left out unless the config asks for it.
 | `file:///srv/git/a.git` | `local/srv%2Fgit/a.git` |
 
 **Staged fetch.** A fetch never writes the live refs. It fetches `refs/heads/*` and
-`refs/tags/*` with `--prune` into a staging namespace, `refs/gbu/incoming/*`. gbu then compares
+`refs/tags/*` with `--prune` into a staging namespace, `refs/gbu/incoming/heads/*` and
+`refs/gbu/incoming/tags/*`, kept apart so a branch and a tag may share a name. gbu then compares
 staging with the live refs and applies the difference in one `git update-ref --stdin`
-transaction, which takes effect in full or not at all. A run that dies before the transaction
-leaves the live refs where they were, and the next run does the comparison again.
+transaction, which takes effect in full or not at all. Every update and delete names the old
+object and every create requires the ref to be absent, so a ref someone else changed meanwhile
+fails the transaction instead of being lost. A run that dies before the transaction leaves the
+live refs where they were, and the next run does the comparison again; one that dies after it
+leaves staging equal to the live refs, and the next run changes nothing. The comparison runs
+only after a fetch that succeeded: staging after a failed fetch may lack refs, which would read
+as deleted upstream. An upstream that really has no refs left archives them all.
+
+git can't delete `refs/heads/a` and create `refs/heads/a/b` (or the reverse) in one
+transaction, so such creates go in a second transaction right after the first. A crash between
+the two loses nothing: the first already archived what it deleted, and the next run makes the
+creates again.
 
 **Archived refs.** In that transaction, a ref that was deleted, or moved to a commit that doesn't
 contain its old one, is kept as `refs/gbu/archive/<UTC timestamp>/<original ref>`, pointing at
 the old commit. git stores each object only once, so keeping history costs only the commits that
-would otherwise be lost. Archived refs are kept forever until a retention policy exists (plan
+would otherwise be lost.
+- The timestamp reads `20261205T090000Z`: a valid ref component that sorts by time as text. Each
+  transaction archives into a directory no earlier one used: a second one in the same second
+  takes `20261205T090000Z-001`, then `-002`. So no archive ref can collide with an older one,
+  by name or as a file where git needs a directory.
+- Only a branch's fast-forward (`merge-base --is-ancestor`) counts as keeping the old commit. A
+  moved tag is always archived: its old target may be a tag object, a tree or a blob, which no
+  ancestry check covers. A branch whose ancestry can't be checked counts as rewritten. An extra
+  archive ref costs nothing; a missing one is the loss gbu exists to prevent. Archived refs are kept forever until a retention policy exists (plan
 phase 5). Destinations receive every ref except staging.
 
 **A run** lists the repos from every source, fetches each into the cache (four at a time by
 default), then brings each destination up to date from the cache.
+- Each repo is handled start to finish by one worker: the fetch, the ref transaction, `HEAD`,
+  then each destination in turn. Up to the concurrency limit of repos are in flight at once, so
+  a destination receives several repos at the same time but never a repo mid-transaction, and
+  destinations start filling while other repos still fetch.
+- Repos are matched by cache path. A repo that two sources list, or one source lists twice, is
+  fetched once, from the first listing, and the summary names every source that listed it.
+- A repo whose fetch or ref transaction failed isn't sent to destinations in that run. The cache
+  then holds nothing a destination lacks from the last run that reached it, and a cache that
+  was lost and recreated is never pushed over a full destination.
+- `--dry-run` lists the sources and reports what would be fetched and updated. It takes no lock,
+  reads no remote beyond the listing, and writes nothing.
 - One repo failing doesn't stop the run. Every failure goes in the run summary, and gbu exits
   non-zero if any repo or destination failed.
 - A lock stops two runs from overlapping: an OS file lock (`flock`) on a file in the state
   directory. The second run exits with a message. The OS drops the lock when the process ends,
-  however it ends, so a crash or a power cut can't block later runs.
-- SIGINT and SIGTERM cancel the run. gbu kills its git children and records the repos that
-  finished.
+  however it ends, so a crash or a power cut can't block later runs. The lock file stays on
+  disk after a run: deleting it would let a run that opened it just before lock a file the next
+  run can't see.
+- SIGINT and SIGTERM cancel the run. gbu starts no new repo or destination, kills its git
+  children, and records the repos that finished; the rest are marked skipped, or failed if they
+  were in flight.
 - A source that fails to list its repos fails the run for that source and marks nothing as gone.
+  Repos it returned alongside the error are still backed up.
 - A repo that disappears upstream keeps its backup forever, marked "gone upstream" in the state.
 - Repos are identified by the host's stable ID where it has one (GitHub does), so a rename moves
   the cache directory instead of starting a second copy.
@@ -111,3 +151,9 @@ as it was before a force-push is `git branch <name> refs/gbu/archive/<when>/refs
   by the source, so one unreachable repo fails only itself.
 - 2026-12-05: step 1e review. Control characters, edge spaces and a trailing dot in a `list`
   repo's owner or name are percent-encoded, so they never reach a folder name.
+- 2026-12-05: step 1d. A source may leave the default branch empty, and the run reads it from
+  the remote; a missing default branch leaves `HEAD` alone. Settled the staging layout, the
+  archive timestamp and its same-second suffix, tags always archived when they move, the second
+  transaction for a branch replaced by a directory, one worker per repo from fetch to
+  destinations, duplicate repos fetched once, destinations skipped after a failed fetch, the
+  dry run, and the lock file left on disk.

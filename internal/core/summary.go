@@ -1,0 +1,111 @@
+package core
+
+import "time"
+
+// Status is the outcome of one step of a run: a repo's fetch, or one destination's update of a
+// repo.
+type Status string
+
+const (
+	// StatusOK means the step finished without an error.
+	StatusOK Status = "ok"
+	// StatusFailed means the step failed; the result's Err says why. Any failed step fails the
+	// run.
+	StatusFailed Status = "failed"
+	// StatusSkipped means the step never started: the run was canceled first, or, for a
+	// destination, the repo's fetch failed, so there was nothing new to send.
+	StatusSkipped Status = "skipped"
+	// StatusPlanned means a dry run would have done the step.
+	StatusPlanned Status = "planned"
+)
+
+// Summary is what a run did, as plain data: the CLI turns it into output and an exit code, and
+// the state file records the last result of each repo and destination from it.
+type Summary struct {
+	// Started and Finished are the run's start and end, from the run's clock.
+	Started  time.Time
+	Finished time.Time
+	// DryRun is true when nothing was fetched or written.
+	DryRun bool
+	// Canceled is true when the run's context was canceled before the run finished. Repos and
+	// destinations it never reached are StatusSkipped; those it was working on are
+	// StatusFailed with an error wrapping the context's.
+	Canceled bool
+	// Sources has one entry per source, in the order the run was given them.
+	Sources []SourceResult
+	// Repos has one entry per cache path, in the order the sources listed them.
+	Repos []RepoResult
+}
+
+// Failed reports whether any source, repo or destination failed.
+func (s Summary) Failed() bool {
+	for _, src := range s.Sources {
+		if src.Err != nil {
+			return true
+		}
+	}
+	for _, r := range s.Repos {
+		if r.Status == StatusFailed {
+			return true
+		}
+		for _, d := range r.Destinations {
+			if d.Status == StatusFailed {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SourceResult is one source's listing.
+type SourceResult struct {
+	// Name is the source's name.
+	Name string
+	// Listed is how many repos the source returned, duplicates included.
+	Listed int
+	// Err is the listing's error. The run still backs up any repos returned with it, and treats
+	// none of the source's repos as gone (record 0004).
+	Err error
+}
+
+// RepoResult is one repo's fetch into the cache and its destinations' updates.
+type RepoResult struct {
+	// Repo is the repo as its first source listed it, with DefaultBranch filled in when the run
+	// read it from the remote. DefaultBranch is empty when the remote reports none, or names a
+	// branch the fetch didn't bring.
+	Repo Repo
+	// Sources names every source that listed a repo at this cache path. A repo listed more than
+	// once is fetched once, from the first listing.
+	Sources []string
+	// CachePath is the absolute path of the repo's cache repo. Empty when Repo.Path failed.
+	CachePath string
+	// Status and Err are the outcome of the fetch and the ref transaction that follows it.
+	Status Status
+	Err    error
+	// Archived lists the refs this run kept under refs/gbu/archive/ because they were deleted
+	// or rewritten upstream.
+	Archived []ArchivedRef
+	// Changed is how many branches and tags the run created, moved or deleted in the cache.
+	Changed int
+	// Destinations has one entry per destination, in the order the run was given them.
+	Destinations []DestResult
+}
+
+// ArchivedRef is one ref kept because it was deleted or rewritten upstream.
+type ArchivedRef struct {
+	// Ref is the original ref, such as "refs/heads/main".
+	Ref string
+	// Archive is the ref that now keeps the old object, such as
+	// "refs/gbu/archive/20261205T090000Z/refs/heads/main".
+	Archive string
+	// Object is the ID the original ref pointed at before the run.
+	Object string
+}
+
+// DestResult is one destination's update of one repo.
+type DestResult struct {
+	// Name is the destination's name.
+	Name   string
+	Status Status
+	Err    error
+}
