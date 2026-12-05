@@ -45,6 +45,15 @@ func TestAcquireWhileHeldFails(t *testing.T) {
 	release(t, again)
 }
 
+func TestReleaseTwiceIsANoOp(t *testing.T) {
+	l, err := lock.Acquire(filepath.Join(t.TempDir(), "run.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	release(t, l)
+	release(t, l)
+}
+
 // A copy of the descriptor, such as a child forked by another goroutine holds until it execs,
 // doesn't keep the lock after Release.
 func TestReleaseDropsLockHeldByCopies(t *testing.T) {

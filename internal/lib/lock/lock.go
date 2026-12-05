@@ -41,13 +41,19 @@ func Acquire(path string) (*Lock, error) {
 }
 
 // Release drops the lock and closes the file. The file stays on disk: removing it would let a
-// process that opened it just before the removal lock a file no one else can find.
+// process that opened it just before the removal lock a file no one else can find. A second
+// call does nothing and returns nil. Release is not safe to call from two goroutines at once.
 func (l *Lock) Release() error {
+	if l.f == nil {
+		return nil
+	}
+	f := l.f
+	l.f = nil
 	// Closing alone isn't enough: a child forked by another goroutine holds a copy of the
 	// descriptor until it execs, and the lock lasts while any copy is open. LOCK_UN drops it
 	// for every copy at once.
-	uerr := syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
-	cerr := l.f.Close()
+	uerr := syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	cerr := f.Close()
 	if err := errors.Join(uerr, cerr); err != nil {
 		return fmt.Errorf("lock: %w", err)
 	}
