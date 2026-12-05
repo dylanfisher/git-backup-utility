@@ -22,18 +22,30 @@ type kindedKey interface {
 }
 
 // DefaultFile returns the config file that `gbu init` writes: every key with its description,
-// keys that have a default set to it, and a commented-out example for each source and
-// destination kind. It parses, but doesn't validate until the user adds a source and a
-// destination, because gbu can't guess which repos to back up or where to.
+// keys that have a default set to it, optional keys commented out, and a commented-out example
+// for each source and destination kind. It parses, but doesn't validate until the user adds a
+// source and a destination, because gbu can't guess which repos to back up or where to.
 func DefaultFile() []byte { return renderDefault(false) }
 
-// renderDefault returns the default file, with the example entries uncommented when
-// withExamples is set. Tests use that to check that the examples validate.
-func renderDefault(withExamples bool) []byte {
+// renderDefault returns the default file for the registered keys, with the examples
+// uncommented when withExamples is set. Tests use that to check that the examples validate.
+func renderDefault(withExamples bool) []byte { return renderKeys(sortedTopKeys(), withExamples) }
+
+// renderKeys returns the default file for keys. A key with neither a default nor an example is
+// shown commented out with its type in place of a value, and stays commented out even with
+// withExamples set.
+func renderKeys(keys []topKey, withExamples bool) []byte {
 	var b strings.Builder
 	writeComment(&b, "", header)
 	b.WriteString("{\n")
-	for i, k := range sortedTopKeys() {
+	example := func(indent, line string) {
+		if withExamples {
+			fmt.Fprintf(&b, "%s%s,\n", indent, line)
+		} else {
+			fmt.Fprintf(&b, "%s// %s,\n", indent, line)
+		}
+	}
+	for i, k := range keys {
 		if i > 0 {
 			b.WriteString("\n")
 		}
@@ -47,18 +59,18 @@ func renderDefault(withExamples bool) []byte {
 			}
 			fmt.Fprintf(&b, "  %s: [\n", name)
 			for _, ex := range typ.examples() {
-				if withExamples {
-					fmt.Fprintf(&b, "    %s,\n", ex)
-				} else {
-					fmt.Fprintf(&b, "    // %s,\n", ex)
-				}
+				example("    ", ex)
 			}
 			b.WriteString("  ],\n")
 		default:
-			if k.def == nil {
-				panic(fmt.Sprintf("config: key %q has no default for the default file", k.name))
+			switch {
+			case k.def != nil:
+				fmt.Fprintf(&b, "  %s: %s,\n", name, jsonValue(k.def))
+			case k.example != nil:
+				example("  ", name+": "+jsonValue(k.example))
+			default:
+				fmt.Fprintf(&b, "  // %s: <%s>,\n", name, k.typ.describe())
 			}
-			fmt.Fprintf(&b, "  %s: %s,\n", name, jsonValue(k.def))
 		}
 	}
 	b.WriteString("}\n")

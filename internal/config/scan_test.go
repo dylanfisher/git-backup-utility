@@ -29,6 +29,7 @@ func TestStrip(t *testing.T) {
 		{"lone comma in a list is kept", `[,]`, `[,]`},
 		{"double comma is kept", `[1,,]`, `[1,,]`},
 		{"comma after an opening brace is kept", `{,}`, `{,}`},
+		{"comma after a colon is kept", `{"a":,}`, `{"a":,}`},
 		{"multibyte comment", "{} // café", "{}         "},
 	}
 	for _, tt := range tests {

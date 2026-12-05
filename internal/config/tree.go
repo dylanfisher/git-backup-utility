@@ -26,6 +26,7 @@ type node struct {
 	off    int
 	str    string
 	num    json.Number
+	b      bool
 	fields []field // objectNode, in file order
 	items  []*node // arrayNode
 }
@@ -110,8 +111,10 @@ func (t *treeReader) syntax(err error) {
 	switch {
 	case errors.Is(err, io.EOF) && t.prev == 0:
 		t.r.at(len(t.buf), "", "the file is empty")
+	// encoding/json reports running out of input as a SyntaxError with this text and no
+	// sentinel error to compare with.
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF),
-		errors.As(err, &se) && int(se.Offset) >= len(t.buf):
+		errors.As(err, &se) && se.Error() == "unexpected end of JSON input":
 		t.r.at(len(t.buf), "", "invalid JSON: unexpected end of file")
 	case se != nil:
 		// Offset counts the bytes read, the bad one included.
@@ -138,7 +141,7 @@ func (t *treeReader) value(tok json.Token, off int) (*node, bool) {
 	case json.Number:
 		return &node{kind: numberNode, off: off, num: v}, true
 	case bool:
-		return &node{kind: boolNode, off: off}, true
+		return &node{kind: boolNode, off: off, b: v}, true
 	case nil:
 		return &node{kind: nullNode, off: off}, true
 	}

@@ -4,6 +4,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -48,16 +49,17 @@ type Destination struct {
 type DestinationSettings interface{ isDestinationSettings() }
 
 // topKey is a key at the top level of the file, with the function that stores its value in a
-// Config.
+// Config. set reads its own key from the top-level values, through the getters for an optional
+// key.
 type topKey struct {
 	key
-	set func(c *Config, v any)
+	set func(c *Config, v values)
 }
 
 // topKeys holds the top-level keys. Each registers itself from its own file.
 var topKeys = map[string]topKey{}
 
-func registerTopKey(k key, set func(c *Config, v any)) {
+func registerTopKey(k key, set func(c *Config, v values)) {
 	if _, dup := topKeys[k.name]; dup {
 		panic(fmt.Sprintf("config: key %q registered twice", k.name))
 	}
@@ -88,9 +90,19 @@ func Load(path string, env Env) (Config, error) {
 	return parse(path, src, env.Home)
 }
 
-// parse validates src, the contents of the file named file. Problems in the scanner or the JSON
-// syntax stop it there; every problem in the values is reported together.
+// bom is the UTF-8 byte order mark that some Windows editors put at the start of a file.
+var bom = []byte{0xEF, 0xBB, 0xBF}
+
+// parse validates src, the contents of the file named file, against the registered keys.
 func parse(file string, src []byte, home string) (Config, error) {
+	return parseKeys(file, src, home, sortedTopKeys())
+}
+
+// parseKeys validates src against keys. Problems in the scanner or the JSON syntax stop it
+// there; every problem in the values is reported together. A leading byte order mark is
+// dropped first, so positions count from the first character an editor shows.
+func parseKeys(file string, src []byte, home string, keys []topKey) (Config, error) {
+	src = bytes.TrimPrefix(src, bom)
 	r := &report{file: file, src: src}
 	clean := strip(src, r)
 	if len(r.errs) > 0 {
@@ -100,19 +112,17 @@ func parse(file string, src []byte, home string) (Config, error) {
 	if !ok {
 		return Config{}, r.err()
 	}
-	keys := sortedTopKeys()
 	plain := make([]key, len(keys))
 	for i, k := range keys {
 		plain[i] = k.key
 	}
 	vals, ok := decodeObject(&decoder{report: r, home: home}, "", root, plain)
 	if !ok || len(r.errs) > 0 { // a duplicate key is reported by readTree, which goes on
-
 		return Config{}, r.err()
 	}
 	var cfg Config
 	for _, k := range keys {
-		k.set(&cfg, vals[k.name])
+		k.set(&cfg, vals)
 	}
 	return cfg, nil
 }

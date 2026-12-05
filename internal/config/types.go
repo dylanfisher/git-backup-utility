@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -39,19 +40,48 @@ func (d *decoder) wrongType(path string, t valueType, n *node) {
 	d.at(n.off, path, "want %s, got %s", t.describe(), n.describe())
 }
 
-// values holds an object's decoded keys. Its getters panic on a key the object didn't declare,
-// because that is a bug in a kind's build function, not a problem in the user's file.
+// values holds an object's decoded keys, with defaults filled in. A getter returns the zero
+// value for an optional key that is absent and has no default; has tells that apart from a key
+// set to the zero value. A getter of the wrong type panics, because that is a bug in a build
+// or set function, not a problem in the user's file.
 type values map[string]any
 
-func (v values) str(name string) string { return v[name].(string) }
+func (v values) has(name string) bool {
+	_, ok := v[name]
+	return ok
+}
 
+func (v values) str(name string) string { return get[string](v, name) }
+
+func (v values) integer(name string) int { return get[int](v, name) }
+
+func (v values) flag(name string) bool { return get[bool](v, name) }
+
+// strs returns a list of strings, from the file ([]any) or from a default ([]string). The
+// result is a copy, so a caller can't change a default shared by every config.
 func (v values) strs(name string) []string {
-	items := v[name].([]any)
-	out := make([]string, len(items))
-	for i, item := range items {
-		out[i] = item.(string)
+	switch items := v[name].(type) {
+	case nil:
+		return nil
+	case []string:
+		return slices.Clone(items)
+	default:
+		decoded := items.([]any)
+		out := make([]string, len(decoded))
+		for i, item := range decoded {
+			out[i] = item.(string)
+		}
+		return out
 	}
-	return out
+}
+
+func get[T any](v values, name string) T {
+	x, ok := v[name]
+	if !ok {
+		var zero T
+		return zero
+	}
+	return x.(T)
 }
 
 // decodeObject checks that n is an object holding only the given keys and every required one,
@@ -121,8 +151,9 @@ func (t text) decode(d *decoder, path string, n *node) (any, bool) {
 	return n.str, true
 }
 
-// integer is a whole number no smaller than min.
-type integer struct{ min int }
+// integer is a whole number from min to max, written as plain digits: 1.0 and 1e2 are errors,
+// so a value means what it looks like.
+type integer struct{ min, max int }
 
 func (integer) describe() string { return "an integer" }
 
@@ -131,23 +162,42 @@ func (t integer) decode(d *decoder, path string, n *node) (any, bool) {
 		d.wrongType(path, t, n)
 		return nil, false
 	}
-	v, err := n.num.Int64()
-	if err != nil {
-		d.at(n.off, path, "want a whole number, got %s", n.num)
+	s := n.num.String()
+	if strings.ContainsAny(s, ".eE") {
+		d.at(n.off, path, "want a whole number written without a fraction or exponent, got %s", s)
 		return nil, false
 	}
-	if v < int64(t.min) {
-		d.at(n.off, path, "must be at least %d, got %d", t.min, v)
-		return nil, false
+	v, err := n.num.Int64() // fails only when s is out of int64's range
+	switch {
+	case err == nil && v >= int64(t.min) && v <= int64(t.max):
+		return int(v), true
+	case err == nil && v < int64(t.min), err != nil && strings.HasPrefix(s, "-"):
+		d.at(n.off, path, "must be at least %d, got %s", t.min, s)
+	default:
+		d.at(n.off, path, "must be at most %d, got %s", t.max, s)
 	}
-	return int(v), true
+	return nil, false
 }
 
-// list is a list of item values with at least one entry. noun names an entry in the message
-// for an empty list.
+// boolean is true or false.
+type boolean struct{}
+
+func (boolean) describe() string { return boolNode.describe() }
+
+func (t boolean) decode(d *decoder, path string, n *node) (any, bool) {
+	if n.kind != boolNode {
+		d.wrongType(path, t, n)
+		return nil, false
+	}
+	return n.b, true
+}
+
+// list is a list of item values. It needs at least one entry unless allowEmpty is set; noun
+// names an entry in the message for an empty list.
 type list struct {
-	item valueType
-	noun string
+	item       valueType
+	noun       string
+	allowEmpty bool
 }
 
 func (list) describe() string { return arrayNode.describe() }
@@ -157,7 +207,7 @@ func (t list) decode(d *decoder, path string, n *node) (any, bool) {
 		d.wrongType(path, t, n)
 		return nil, false
 	}
-	if len(n.items) == 0 {
+	if len(n.items) == 0 && !t.allowEmpty {
 		d.at(n.off, path, "is empty; add at least one %s", t.noun)
 		return nil, false
 	}

@@ -33,10 +33,20 @@ type repoRef struct{}
 
 func (repoRef) describe() string { return "a git URL or a path" }
 
+// decode keeps a URL as written, because git, not gbu, decides what a URL means, and cleans a
+// path. An entry starting with - is an error whatever follows, since git would read it as an
+// option such as --upload-pack.
 func (repoRef) decode(d *decoder, path string, n *node) (any, bool) {
 	s, ok := text{}.decode(d, path, n)
-	if !ok || isGitURL(s.(string)) {
-		return s, ok
+	if !ok {
+		return nil, false
+	}
+	if strings.HasPrefix(s.(string), "-") {
+		d.at(n.off, path, "%q starts with -, which git would read as an option", s)
+		return nil, false
+	}
+	if isGitURL(s.(string)) {
+		return s, true
 	}
 	return absPath{}.decode(d, path, n)
 }

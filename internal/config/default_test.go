@@ -73,8 +73,14 @@ func TestDefaultFileExamplesAreItsCommentedLines(t *testing.T) {
 			t.Errorf("line %d: %q doesn't uncomment to %q", i+1, commented[i], plain[i])
 		}
 	}
-	if changed != len(sources.kinds)+len(destinations.kinds) {
-		t.Errorf("%d example lines, want one per kind", changed)
+	want := len(sources.kinds) + len(destinations.kinds)
+	for _, k := range sortedTopKeys() {
+		if k.def == nil && k.example != nil {
+			want++
+		}
+	}
+	if changed != want {
+		t.Errorf("%d example lines, want %d: one per kind and per optional key with an example", changed, want)
 	}
 }
 

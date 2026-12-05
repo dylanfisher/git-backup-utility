@@ -7,7 +7,8 @@ import "bytes"
 // position in the result is the same position in the file the user wrote.
 //
 // A comma is trailing when a } or ] is the next thing after it other than spaces and comments,
-// and a value comes before it: "[,]" and "[1,,]" are left for the JSON decoder to reject.
+// and a value comes before it: "[,]", "[1,,]" and `{"a":,}` are left for the JSON decoder to
+// reject.
 // /* */ comments are reported, not supported: record 0006 allows // only.
 func strip(src []byte, r *report) []byte {
 	out := bytes.Clone(src)
@@ -43,7 +44,7 @@ func strip(src []byte, r *report) []byte {
 		case '"':
 			inString = true
 		case ',':
-			if prev != '[' && prev != '{' && prev != ',' {
+			if prev != '[' && prev != '{' && prev != ',' && prev != ':' {
 				trailing = i
 				prev = c
 				continue

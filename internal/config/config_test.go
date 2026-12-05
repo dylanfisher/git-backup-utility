@@ -98,7 +98,35 @@ func TestParseErrors(t *testing.T) {
 			`4:18: concurrency: must be at least 1, got 0`,
 		}},
 		{"not a whole number", validSrc(`  "concurrency": 2.5`), []string{
-			`4:18: concurrency: want a whole number, got 2.5`,
+			`4:18: concurrency: want a whole number written without a fraction or exponent, got 2.5`,
+		}},
+		{"whole number with a fraction", validSrc(`  "concurrency": 1.0`), []string{
+			`4:18: concurrency: want a whole number written without a fraction or exponent, got 1.0`,
+		}},
+		{"exponent", validSrc(`  "concurrency": 1e1`), []string{
+			`4:18: concurrency: want a whole number written without a fraction or exponent, got 1e1`,
+		}},
+		{"above the maximum", validSrc(`  "concurrency": 65`), []string{
+			`4:18: concurrency: must be at most 64, got 65`,
+		}},
+		{"too large for an integer", validSrc(`  "concurrency": 99999999999999999999`), []string{
+			`4:18: concurrency: must be at most 64, got 99999999999999999999`,
+		}},
+		{"byte order mark", "\xef\xbb\xbf{\"concurrency\": \"x\"}", []string{
+			`1:1: missing required key "destinations"`,
+			`1:1: missing required key "sources"`,
+			`1:17: concurrency: want an integer, got a string`,
+		}},
+		{"repo that git would read as an option", "{\n" +
+			`"sources": [{"kind": "list", "name": "s", "repos": ["--upload-pack=touch:x"]}],` + "\n" +
+			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
+			`2:53: sources[0].repos[0]: "--upload-pack=touch:x" starts with -, which git would read as an option`,
+		}},
+		{"syntax error on the last byte", `{"a": }`, []string{
+			`1:7: invalid JSON: missing value after object key`,
+		}},
+		{"comma after a colon", `{"a":,}`, []string{
+			`1:6: invalid JSON: invalid character ',' looking for beginning of value`,
 		}},
 		{"missing required keys", "{\n}", []string{
 			`1:1: missing required key "destinations"`,

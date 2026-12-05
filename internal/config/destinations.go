@@ -5,13 +5,14 @@ package config
 var destinations = newKindedList[DestinationSettings]("destination")
 
 func init() {
+	const name = "destinations"
 	registerTopKey(key{
-		name:     "destinations",
+		name:     name,
 		typ:      destinations,
 		required: true,
 		doc:      "Where backups go. Each run brings every destination up to date with every repo.",
-	}, func(c *Config, v any) {
-		for _, e := range v.([]named[DestinationSettings]) {
+	}, func(c *Config, v values) {
+		for _, e := range v[name].([]named[DestinationSettings]) {
 			c.Destinations = append(c.Destinations, Destination{Name: e.name, Settings: e.settings})
 		}
 	})

@@ -27,6 +27,11 @@ not TOML or YAML.
     values is reported together: unknown or repeated key, wrong type, missing required key,
     value out of range, unknown kind, name used twice.
   - A missing config file is an error that names the path and suggests `gbu init`.
+  - A leading UTF-8 byte order mark is skipped, and columns on the first line count from the
+    character after it, as an editor shows them.
+  - Integers take plain integer syntax only: `1.0`, `1e2` and a fraction are errors, so a value
+    means what it looks like.
+  - A string that is empty or only spaces counts as empty, and a required string can't be.
 - Each key is declared once in `internal/config`, with its name, type, default and description.
   `gbu init` writes a commented default file from that table, and the config reference in the
   docs is generated from it too.
@@ -37,12 +42,20 @@ not TOML or YAML.
   - `sources` and `destinations` are lists of objects, each with a `kind` and a `name`. Names
     are unique within each list, because logs, the run summary and the run state refer to an
     entry by name. Both lists are required and must not be empty: a config that backs up
-    nothing, or to nowhere, is a mistake. `concurrency` defaults to 4 and must be at least 1.
+    nothing, or to nowhere, is a mistake.
+  - `concurrency` defaults to 4 and runs from 1 to 64. The run sizes its pool of git processes
+    from it; past 64 the network limits a run anyway, and the cap stops a typo such as 4000
+    from opening thousands of connections to one host.
+  - An optional key that is absent and has no default reads as its type's zero value, and the
+    table can tell absent from set. The default file shows such a key commented out.
   - Paths in the config (a `local` destination's `path`, a path in a `list` source's `repos`)
     must be absolute or start with `~/`. A relative path is an error, because a scheduled run
     starts in a folder the user didn't choose. `~user/` isn't supported. A `repos` entry is a
     URL when git would read it as one (it has `://`, or a colon before any slash, as in
-    `git@host:path`), and a path otherwise.
+    `git@host:path`), and a path otherwise. A URL is kept as written, since git decides what it
+    means; a path is cleaned (`/a/b/` becomes `/a/b`).
+  - A `repos` entry starting with `-` is an error, whatever follows, because git would read it
+    as an option such as `--upload-pack`.
   - The default file can't name the user's repos or folder, so it holds an empty `sources` and
     `destinations` with one commented-out example entry per kind, and each key's description
     above it. It parses, and fails validation only on the two empty lists, whose errors say to
@@ -76,3 +89,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   rename can move the copy at the destination ([0005](0005-destination-kinds.md)).
 - 2026-12-05: step 1c settled how the scanner, errors, key table, paths and default file work
   (the sub-points under Decision), and where the data folder is.
+- 2026-12-05: after review of step 1c: byte order mark, plain integer syntax, empty strings,
+  the `concurrency` cap, optional keys, URLs kept as written, and the leading `-` rule.
