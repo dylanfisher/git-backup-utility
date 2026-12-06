@@ -37,6 +37,26 @@ func TestRunWithMissingSourceRepoBacksUpTheOthers(t *testing.T) {
 	}
 }
 
+// gbu status reads the state the run wrote: nothing before the first run, then the failed repo.
+func TestStatusAfterAFailedRun(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	good := h.newSource()
+	missing := filepath.Join(t.TempDir(), "gone")
+	h.writeConfig([]string{missing, good.Dir}, h.dest)
+
+	if res := h.gbu("status"); res.code != cli.ExitFailed || !strings.Contains(res.stdout, "no run has been recorded") {
+		t.Errorf("status before a run = %d\nstdout:\n%s\nstderr:\n%s", res.code, res.stdout, res.stderr)
+	}
+	h.gbu("run")
+	res := h.gbu("status")
+
+	failed := h.relPath(missing) + ": failed at "
+	if res.code != cli.ExitFailed || !strings.Contains(res.stdout, failed) || !strings.HasSuffix(res.stdout, "status failed: the last run failed\n") {
+		t.Errorf("status = %d, want %d naming %q\nstdout:\n%s\nstderr:\n%s", res.code, cli.ExitFailed, failed, res.stdout, res.stderr)
+	}
+}
+
 // A github source whose credential the config doesn't define fails its listing with an error
 // naming the credential, while the other sources are backed up. It makes no request: the token
 // is asked for first.

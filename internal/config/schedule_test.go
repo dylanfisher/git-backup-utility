@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestScheduleDefaultsToDailyAtThree(t *testing.T) {
@@ -17,6 +18,15 @@ func TestScheduleDefaultsToDailyAtThree(t *testing.T) {
 	want := Schedule{Every: Daily, Hour: 3, Minute: 0}
 	if cfg.Schedule != want {
 		t.Errorf("Schedule = %+v, want %+v", cfg.Schedule, want)
+	}
+}
+
+func TestEveryInterval(t *testing.T) {
+	t.Parallel()
+	for every, want := range map[Every]time.Duration{Hourly: time.Hour, Daily: 24 * time.Hour, Weekly: 7 * 24 * time.Hour} {
+		if got := every.Interval(); got != want {
+			t.Errorf("%s.Interval() = %v, want %v", every, got, want)
+		}
 	}
 }
 

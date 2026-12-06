@@ -67,6 +67,9 @@ type Place struct {
 // placeOf returns where repo's copies go.
 func placeOf(r Repo) Place { return Place{Host: r.Host, Owner: r.Owner, Name: r.Name} }
 
+// Label names the repo at p as Repo.Label does.
+func (p Place) Label() string { return p.repo("").Label() }
+
 // repo returns the repo with ID id at p, for Path and for Renamer.Rename.
 func (p Place) repo(id string) Repo { return Repo{ID: id, Host: p.Host, Owner: p.Owner, Name: p.Name} }
 
@@ -137,8 +140,8 @@ func ReadState(path string) (*State, error) {
 		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
 			return nil, err
 		}
-	} else {
-		err = st.check()
+	} else if err = st.check(); err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStateMismatch, err)
