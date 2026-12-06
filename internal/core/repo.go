@@ -29,6 +29,10 @@ type Repo struct {
 	Fork     bool
 	Archived bool
 	Private  bool
+	// Optional marks a repo the host lists before it exists, such as a GitHub wiki nobody has
+	// written a page in. When its remote has no repository there, the run reports it as
+	// StatusAbsent instead of failing it, and makes no cache repo for it.
+	Optional bool
 }
 
 // Path returns the repo's path relative to the cache root and to a destination's root:

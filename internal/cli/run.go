@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,13 +36,9 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
-	cfg, err := config.Load(path, o.Env)
-	if errs := config.Errors(nil); errors.As(err, &errs) {
-		return write(o.Stderr, o.Stderr, fmt.Sprintf("%v\ngbu: the config has %d %s; nothing was backed up\n",
-			errs, len(errs), plural(len(errs), "problem")), ExitFailed)
-	}
-	if err != nil {
-		return fail(o.Stderr, err)
+	cfg, code, ok := loadConfig(o, path, "nothing was backed up")
+	if !ok {
+		return code
 	}
 	// Every credential is read before anything else, so a broken one stops the run with its
 	// own error instead of failing each repo that needs it (record 0003).
@@ -61,9 +56,9 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
-	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git)
-	opts.Concurrency = cfg.Concurrency
 	opts.Log = slog.New(slog.NewTextHandler(o.Stderr, nil))
+	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git, opts.Log)
+	opts.Concurrency = cfg.Concurrency
 	if !opts.DryRun {
 		// The cache holds private repos' contents and the state folder will hold their names, so
 		// both are the user's alone. Folders that exist keep their mode: the user chose it.
@@ -82,7 +77,7 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
-	code := ExitOK
+	code = ExitOK
 	if s.Failed() {
 		code = ExitFailed
 	}

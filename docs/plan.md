@@ -114,11 +114,11 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 - A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
   branch; 2b's source reports the short name.
 
-- [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
+- [x] `45dd611` **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
       Records: 0003. Verify: a test for each source and each failure (missing variable,
       file too open, command exits non-zero, empty output).
-- [ ] **2b ∥ GitHub source.** `internal/adapter/source/github` over `net/http`: `/user/repos` with
+- [x] `5fb224c` **2b ∥ GitHub source.** `internal/adapter/source/github` over `net/http`: `/user/repos` with
       the affiliations the config asks for, pagination by `Link` header, filters (owners, include
       and exclude globs, forks, archived, private), the default branch of each repo, wikis as
       extra repos, rate limits that wait on the injected clock. GitHub reports `has_wiki` for
@@ -306,3 +306,11 @@ One line per entry, dated, newest last.
 - 2026-12-05: 2a merged after review (PASS); fixed from it: a secret printed by fmt of a struct
   holding one, no timeout on a credential command, a FIFO hanging the file source, a command's
   children outliving it.
+- 2026-12-05: 2b merged after review (PASS); fixed from it: a repeated next link looping forever, a
+  huge `Retry-After` wrapping past the one-hour guard, redirects off GitHub's host, clone URLs on
+  other hosts. 2b also fixed the `TestRunTimesOut` flake.
+- 2026-12-05: 3b merged after review (PASS); fixed from it: a control character in a path could add
+  a crontab entry or unit directive, and `schedule status` blamed the config for a shell's PATH.
+  Follow-up for 3c: the `command` credential source runs `os/exec` itself, not `lib/command`.
+- 2026-12-05: fixed the `gatedDest` panic: the test helper closed its channel twice when updates
+  overlapped (20 runs failed reliably before, 1000 passed after). Product code was not at fault.

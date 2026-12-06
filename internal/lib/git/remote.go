@@ -18,6 +18,11 @@ const (
 	lsRemote = "ls-remote"
 )
 
+// ErrNotFound means the remote has no repository at that URL or path. A host that hides
+// private repos from those who can't read them, as GitHub does, reports the same for a repo
+// the credential can't read.
+var ErrNotFound = errors.New("git: remote has no repository there")
+
 // Fetch fetches the refspecs from remote, a URL or an absolute path, into the repository at
 // gitDir.
 // Only the refspecs are fetched: no tags are followed and FETCH_HEAD isn't written. With prune,
@@ -43,13 +48,18 @@ func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []st
 
 // DefaultBranch returns the ref the remote's HEAD points at, such as "refs/heads/main". It
 // returns ErrNoHEAD when the remote reports none. An empty repository usually reports none,
-// though a server may report the branch its HEAD names before that branch has a commit.
+// though a server may report the branch its HEAD names before that branch has a commit. An
+// error that is ErrNotFound by errors.Is means the remote has no repository there.
 func (r *Runner) DefaultBranch(ctx context.Context, remote string) (string, error) {
 	if err := checkRemote(remote); err != nil {
 		return "", err
 	}
 	out, err := r.Run(ctx, Cmd{Args: []string{lsRemote, "--symref", endOfOptions, remote, head}})
 	if err != nil {
+		var gerr *Error
+		if errors.As(err, &gerr) && notFound(gerr.Stderr) {
+			gerr.notFound = true
+		}
 		return "", err
 	}
 	// The symref line reads "ref: refs/heads/main<TAB>HEAD". The pattern HEAD also matches the
@@ -69,6 +79,24 @@ func (r *Runner) DefaultBranch(ctx context.Context, remote string) (string, erro
 		}
 	}
 	return "", ErrNoHEAD
+}
+
+// notFound reports whether git's stderr says the remote has no repository. The messages are
+// git's own, in English because the runner sets LC_ALL=C: a local path or ssh remote "does
+// not appear to be a git repository", and an HTTP remote that answers 404 is "repository
+// '<url>' not found".
+func notFound(stderr string) bool {
+	for line := range strings.Lines(stderr) {
+		line = strings.TrimRight(line, "\n")
+		if !strings.HasPrefix(line, "fatal: ") {
+			continue
+		}
+		if strings.HasSuffix(line, "' does not appear to be a git repository") ||
+			strings.HasPrefix(line, "fatal: repository '") && strings.HasSuffix(line, "' not found") {
+			return true
+		}
+	}
+	return false
 }
 
 // checkRemote refuses a remote git would read as an option, and a relative local path.

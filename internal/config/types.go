@@ -18,8 +18,8 @@ type key struct {
 	doc      string // one or two sentences for the default file and the docs
 }
 
-// valueType is a type a key can hold. Later kinds add types here (booleans, string enums,
-// durations, nested objects) by implementing it.
+// valueType is a type a key can hold. Later kinds add types here (durations, nested
+// objects) by implementing it.
 type valueType interface {
 	// describe names the type in messages, as in "want an integer, got a string".
 	describe() string
@@ -184,6 +184,23 @@ func (t boolean) decode(d *decoder, path string, n *node) (any, bool) {
 		return nil, false
 	}
 	return n.b, true
+}
+
+// oneOf is a string from a fixed set of choices, listed in name order.
+type oneOf struct{ choices []string }
+
+func (oneOf) describe() string { return stringNode.describe() }
+
+func (t oneOf) decode(d *decoder, path string, n *node) (any, bool) {
+	s, ok := text{}.decode(d, path, n)
+	if !ok {
+		return nil, false
+	}
+	if !slices.Contains(t.choices, s.(string)) {
+		d.at(n.off, path, "%q isn't one of: %s", s, strings.Join(t.choices, ", "))
+		return nil, false
+	}
+	return s, true
 }
 
 // list is a list of item values. It needs at least one entry unless allowEmpty is set; noun

@@ -132,6 +132,14 @@ default), then brings each destination up to date from the cache.
   was lost and recreated is never pushed over a full destination.
 - `--dry-run` lists the sources and reports what would be fetched and updated. It takes no lock,
   reads no remote beyond the listing, and writes nothing.
+- A source may mark a repo optional: one the host lists before it exists, such as a GitHub
+  wiki nobody has written a page in, which GitHub reports as `has_wiki` and which fails to
+  clone. The run reads an optional repo's remote before it makes a cache repo for it. When git
+  says the remote has no repository there (an HTTP 404, or a path that "does not appear to be
+  a git repository"), the repo is reported as absent and skipped, with no cache repo made and
+  nothing sent to destinations, and the run doesn't fail. Any other failure fails it as usual.
+  GitHub answers 404 for a repo the credential can't read too, so a wiki the token can't
+  reach is skipped the same way, every run, and the summary says so.
 - One repo failing doesn't stop the run. Every failure goes in the run summary, and gbu exits
   non-zero if any repo or destination failed.
 - A lock stops two runs from overlapping: an OS file lock (`flock`) on a file in the state
@@ -206,5 +214,7 @@ stores each ref as a file.
   directory or the reverse.
 - 2026-12-05: phase 1 code review. A `list` entry that can't be named, or that names an earlier
   entry's folder, no longer takes the source's other entries down with it.
+- 2026-12-05: step 2b. A repo a source marks optional, such as a GitHub wiki with no pages,
+  is skipped as absent when its remote has no repository there, instead of failing the run.
 - 2026-12-05: step 4a. A `git` destination archives at the target what its pruning push would
   drop, deciding from a listing of the target's refs.

@@ -14,7 +14,8 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 
 ## Decision
 
-**Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]` and
+**Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]`,
+`gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)) and
 `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
@@ -125,3 +126,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
   line instead of its first, which for `git fetch` is always `From <url>`.
 - 2026-12-05: phase 1 code review. `init` prints each next command on its own line, quoted for a
   shell, so it can be copied as it is.
+- 2026-12-05: step 3b. A fourth command, `gbu schedule install | remove | status`, whose
+  `status` exits 1 when the entry is missing, out of date or not active
+  ([0012](0012-schedules.md)).
