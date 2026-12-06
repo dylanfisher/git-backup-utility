@@ -13,7 +13,7 @@ const (
 	// run.
 	StatusFailed Status = "failed"
 	// StatusSkipped means the step never started: the run was canceled first, or, for a
-	// destination, the repo's fetch failed, so there was nothing new to send.
+	// destination, the repo's fetch or ref transaction failed, so there was nothing new to send.
 	StatusSkipped Status = "skipped"
 	// StatusAbsent means an optional repo's remote has no repository there (Repo.Optional),
 	// so there was nothing to back up. The result's Err says what the remote reported. It
@@ -90,7 +90,9 @@ type RepoResult struct {
 	Sources []string
 	// CachePath is the absolute path of the repo's cache repo. Empty when Repo.Path failed.
 	CachePath string
-	// Status and Err are the outcome of the fetch and the ref transaction that follows it.
+	// Status and Err are the outcome of the fetch, the ref transaction that follows it, and
+	// the fetch of LFS objects. A repo that failed only in the LFS fetch still has its
+	// destinations updated.
 	Status Status
 	Err    error
 	// Archived lists the refs this run kept under refs/gbu/archive/ because they were deleted

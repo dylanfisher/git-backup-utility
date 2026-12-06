@@ -58,14 +58,14 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 	for _, a := range r.Archived {
 		fmt.Fprintf(b, "  archived %s at %s as %s\n", a.Ref, a.Object, a.Archive)
 	}
-	if r.Status != core.StatusOK {
-		return // a failed repo's destinations are skipped by design
-	}
 	for _, d := range r.Destinations {
-		switch d.Status {
-		case core.StatusFailed:
+		switch {
+		case d.Status == core.StatusFailed:
+			// A repo that failed only in its LFS fetch still updates its destinations.
 			fmt.Fprintf(b, "  destination %s: failed: %s\n", d.Name, indent(d.Err))
-		case core.StatusSkipped:
+		case d.Status == core.StatusSkipped && r.Status == core.StatusOK:
+			// A failed repo's destinations are skipped by design, so only an ok repo's are
+			// skipped by a cancel.
 			fmt.Fprintf(b, "  destination %s: skipped, the run was canceled first\n", d.Name)
 		}
 	}

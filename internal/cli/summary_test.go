@@ -104,6 +104,33 @@ dry run ok: 1 of 1 repo would be backed up; nothing was written
 	}
 }
 
+// A repo that failed only in its LFS fetch still had its destinations updated, so a
+// destination that failed is shown under it.
+func TestSummaryShowsDestinationsOfARepoThatFailedItsLFSFetch(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started: t0, Finished: t0,
+		Sources: []core.SourceResult{{Name: "mine", Listed: 1}},
+		Repos: []core.RepoResult{{
+			Repo: repo("a"), Status: core.StatusFailed, Err: errors.New("fetch LFS objects: git lfs: exit status 2"),
+			Destinations: []core.DestResult{
+				{Name: "disk", Status: core.StatusOK},
+				{Name: "nas", Status: core.StatusFailed, Err: errors.New("disk full")},
+			},
+		}},
+	}
+
+	want := `gbu run started 2026-12-05T09:00:00Z
+source mine: 1 repo
+github.com/me/a.git: failed: fetch LFS objects: git lfs: exit status 2
+  destination nas: failed: disk full
+run failed: 1 repo, 0 ok, 1 failed, 1 destination update failed, 0 refs archived, in 0s
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestSummaryOfAnAbsentRepo(t *testing.T) {
 	t.Parallel()
 	s := core.Summary{
