@@ -21,15 +21,24 @@ func ReadJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	if err := DecodeJSON(data, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// DecodeJSON decodes data into v as strictly as ReadJSON decodes a file. It is for a caller
+// that reads a file once as raw JSON and decodes it after looking at part of it.
+func DecodeJSON(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return err
 	}
 	// More misses a stray } or ], so a second Decode must find the end of the input.
 	var rest json.RawMessage
 	if err := dec.Decode(&rest); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("%s: data after the JSON value", path)
+		return errors.New("data after the JSON value")
 	}
 	return nil
 }
