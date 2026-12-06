@@ -54,6 +54,53 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   git over SSH, and other git hosts. In v1 the target repo must already exist, or be creatable
   with `git init --bare` over SSH when the config allows it. A push can't set the target's
   `HEAD`; the step that builds this kind records what restore does about it.
+  - The `url` template takes `{owner}` and `{name}`, both required, and `{host}`, only in the
+    path, so a value can never change the host. The schemes are `ssh`, `https` and `file`, or
+    a scp-style `host:path`; `git://` has no authentication, `http://` would send the push
+    and its credential in cleartext, and a plain path is written as `file://`. In a URL each
+    value is percent-encoded, since git decodes a URL's path, so a literal `%` stays a `%`; in
+    a `host:path` it goes in as written. A value that is empty, `.` or `..`, holds a slash,
+    backslash or control character, or starts with `-` (an option) or `~` (a home folder)
+    fails that repo. So a nested group's owner (`g/sub`) is refused for the `git` kind for
+    now; GitLab sources are on the plan's Later list.
+  - Two repos that expand to one target in a run, as two hosts' `me/a` do without `{host}`,
+    fail the second: its pruning push would delete the first one's branches. Targets compare
+    without regard to case, as hosts and most NAS disks do.
+  - An update lists the target's refs with `ls-remote`, and a missing target fails with a
+    message that says it must exist or that `init` creates it. It then pushes in two steps,
+    each push `--atomic`. The first adds, without `+` and without `--prune`, the cache's archive
+    refs the target lacks, and an archive ref at the target for each of its branches and tags
+    that the second push would delete or move without keeping the old object (only a
+    branch's fast-forward keeps it), unless an archive ref of that ref at the target or in
+    the cache already holds the object. This is [0004](0004-run-and-mirror-cache.md)'s
+    "Archiving at a destination" for a repo gbu can only push to; it decides with
+    `core.PlanTarget`, the cache's rules, and names the directory with the destination's clock
+    in a timestamp no archive ref at the target or in the cache uses. A cache that was lost
+    and rebuilt lacks those old objects, so they are fetched from the target first, into no
+    ref: the cache gets the objects and no ref changes. The fetch and the first step pass one
+    refspec per ref, so they go in batches of 500, each its own atomic push, well under the
+    argument limit however many refs a first update after a rebuild archives. A run stopped
+    between batches leaves the archive refs it added, and the next update reuses them, since
+    they already hold those objects. The second push, `refs/heads/*` and `refs/tags/*` with
+    `+` and `--prune`, runs only after every batch landed. A target whose refs already match
+    gets no push.
+    An archive ref the target holds at a different commit than the cache fails the update
+    before any push, as at `local`.
+  - The pushes check no lease: a person pushing to the target between the listing and the
+    push can lose that commit. The target is gbu's copy, and a lease per ref would put every
+    ref name on the command line.
+  - With `init` (only for an `ssh` or `file` URL, where git can run a command on the target's
+    side), the listing creates the target and points its `HEAD` at the repo's default branch,
+    on every update, so `HEAD` follows the source and an interrupted first init is repaired.
+    How it runs is in [0007](0007-running-git.md). Without `init`, `HEAD` is whatever the
+    host or the person who created the target set.
+  - Restore from a `git` destination (plan step 4c) checks out the default branch that gbu's
+    state recorded for the repo when it has one, since the target's `HEAD` may be stale or
+    the host's choice; with no state, as on a new machine, it uses the target's `HEAD` when
+    that names a branch the target has, and otherwise checks nothing out and names the
+    branches.
+  - `https` targets need a credential, which comes with plan step 2c's credential helper:
+    without it a push that needs one fails with git's "terminal prompts disabled".
 - **`s3`** — any S3-compatible store (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2). It holds
   the cache's bare-repo files as objects. Pack files never change once written, so each run
   uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
@@ -74,7 +121,8 @@ repo's update rather than being overwritten. Deleting them is the job of a reten
 name. `local` moves the folder. `s3` copies the objects to the new prefix server-side, refs last,
 and removes the old prefix only when the new one is complete. `git` pushes to the new URL and
 leaves the old target alone, because gbu can't rename or delete a repo on another host; the run
-summary names it.
+summary names it. The `git` destination's `Target` gives the URL to keep in the run state, and
+`LeftBehind` the summary's note when that URL changed.
 
 The state records where each destination last kept each repo ([0006](0006-config-and-state.md)).
 When that differs from where the repo belongs now, the run calls the destination's
@@ -125,5 +173,11 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: phase 1 code review. `local` brings branches and tags into staging and applies
   them in a ref transaction that archives what it would drop, as recorded in 0004, instead of
   a forced, pruning fetch.
+- 2026-12-05: step 4a. Recorded the `git` kind: the template's placeholders and value rules,
+  one target per repo, the listing and two atomic pushes that archive at the target what the
+  pruning push drops, no leases, `init` through the listing with `HEAD` on every update, what
+  restore checks out, `https` waiting on 2c, and the rename hooks.
+- 2026-12-05: step 4a review. `http://` targets are refused; the archive refspecs go in
+  batches; a nested group's owner is refused for the `git` kind.
 - 2026-12-05: step 2d. How a run asks a destination to follow a rename (`core.Renamer`), what
   its errors mean, and what happens at a destination without it.

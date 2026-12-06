@@ -251,6 +251,7 @@ func TestOperationsRejectRelativeGitDir(t *testing.T) {
 		"UpdateRefs": func() error { return r.UpdateRefs(ctx, rel, []git.RefUpdate{{Ref: "refs/heads/x", New: c}}) },
 		"SetHEAD":    func() error { return r.SetHEAD(ctx, rel, "refs/heads/main") },
 		"IsAncestor": func() error { _, err := r.IsAncestor(ctx, rel, c, c); return err },
+		"Push":       func() error { return r.Push(ctx, rel, src.Dir, []string{"refs/heads/*:refs/heads/*"}, false) },
 	}
 	for name, call := range calls {
 		err := call()

@@ -4,7 +4,7 @@ Back up your git repositories (GitHub first) to local disk, a NAS, S3, or anothe
 schedule. The `gbu` command runs one backup and exits; your OS scheduler runs it daily by default.
 
 **Status: pre-release.** `gbu init`, `gbu run` and `gbu version` work, for a list of git URLs or paths
-backed up to a local folder. Nothing here is ready to trust with your backups yet.
+backed up to a local folder or pushed to another git host. Nothing here is ready to trust with your backups yet.
 
 ## How it will work
 

@@ -108,7 +108,10 @@ archive ref at the destination, named as above, dated by the destination's clock
 timestamp directory no archive ref at the destination uses yet. The cache's archive refs
 arrive first, in a fetch that never prunes or rewrites, so an old object that an archive ref
 of the same original ref already holds is not archived again. Staging is emptied once more
-after the transaction, so a copy carries no `refs/gbu/incoming/` refs. The cache archives every
+after the transaction, so a copy carries no `refs/gbu/incoming/` refs. A `git` destination,
+which gbu can only push to, reaches the same result from a listing of the target's refs: it
+pushes the archive refs first, then the branches and tags ([0005](0005-destination-kinds.md)).
+The cache archives every
 deletion and rewrite even when an archive ref already holds the object, so its run summary
 reports each one.
 
@@ -233,6 +236,8 @@ stores each ref as a file.
   entry's folder, no longer takes the source's other entries down with it.
 - 2026-12-05: step 2b. A repo a source marks optional, such as a GitHub wiki with no pages,
   is skipped as absent when its remote has no repository there, instead of failing the run.
+- 2026-12-05: step 4a. A `git` destination archives at the target what its pruning push would
+  drop, deciding from a listing of the target's refs.
 - 2026-12-05: step 2d. How renames move the cache (before any fetch, one at a time, a taken
   folder failing the repo, chains, a lost state), and when a repo is marked gone: only when
   every source that last listed it listed completely.

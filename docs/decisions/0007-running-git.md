@@ -28,7 +28,10 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   passphrase must load it into an agent; gbu doesn't set `GIT_SSH_COMMAND`, which would
   override the user's.
 - Only the transports gbu uses run: `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh`. That refuses
-  `ext::`, `fd::` and any `git-remote-<name>` found on `PATH`.
+  `ext::`, `fd::` and any `git-remote-<name>` found on `PATH`. A source may still fetch over
+  `git` or `http`, but a `git` destination pushes only over `ssh`, `https` and `file`
+  ([0005](0005-destination-kinds.md)): a push over `http` would send its credential in
+  cleartext.
 - Arguments from outside, such as a remote URL or a ref name, follow `--end-of-options` (git
   2.24), and a remote that starts with `-` is refused. Repository paths and local remotes must
   be absolute: git runs in `/`, so a relative path would point somewhere else without an error.
@@ -51,8 +54,19 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   variable set only on that child process. The helper list is reset first, so the user's own
   helper (the macOS keychain helper, for one) neither answers for gbu nor stores its token.
   Remote URLs stored in repos never contain a token.
+- The one command gbu runs on another host, the `git` destination's `git init --bare`
+  ([0005](0005-destination-kinds.md)), runs through git too: `ls-remote --upload-pack=<cmd>`,
+  which git starts over ssh, or locally for `file://`, with the repo path appended in git's
+  own quoting. The command is a fixed `sh -c` script that reads the path as `$2`, so the path
+  is never parsed by a shell, and the `HEAD` it sets is the only value gbu quotes itself, in
+  single quotes. The init takes the user's ssh setup, the deadline and the process group of
+  any other git call, works for `file://` in tests, and needs no ssh invocation of gbu's own.
+  The target needs `git` and `sh` on the ssh login's `PATH`, which `git-upload-pack` needs
+  already. A path git sends as `~/x` is made relative to the login's home folder, since
+  `git init` doesn't expand `~`.
 - Tests may run the real `git` against repos under `t.TempDir()`. No test touches the network
-  (AGENTS.md).
+  (AGENTS.md). An ssh test sets `GIT_SSH_COMMAND` to a stand-in script that runs the remote
+  command locally.
 
 ## Alternatives considered
 
@@ -87,3 +101,6 @@ user's own credential helper isn't consulted.
 - 2026-12-05: step 1b review. git runs in its own session, so ssh can't stop a run with a
   prompt; transports are limited with `GIT_ALLOW_PROTOCOL`; paths must be absolute and ref
   transactions stay under `refs/`; noted the `safe.directory` consequence.
+- 2026-12-05: step 4a. The `git` destination's `git init --bare` on the target runs as
+  `ls-remote`'s upload-pack command, a fixed script that takes the path from git's quoting.
+- 2026-12-05: step 4a review. A `git` destination refuses `http://` targets.

@@ -153,7 +153,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       with their errors, repos gone upstream. It flags a last successful run older than twice the
       schedule's interval and exits non-zero for it, so a schedule that stopped firing is visible.
       Verify: golden-output tests from fixture state, with the injected clock for the stale case.
-- [ ] **3b ∥ Schedules.** `gbu schedule install | remove | status`, from `schedule` and `at`.
+- [x] `3d51144` **3b ∥ Schedules.** `gbu schedule install | remove | status`, from `schedule` and `at`.
       Adapters `schedule/launchd` (a plist in `~/Library/LaunchAgents` with
       `StartCalendarInterval`, and a `PATH` that finds git), `schedule/systemd` (a user service and
       timer) and `schedule/cron`. The adapter is picked by OS, and the config can override it.
@@ -184,7 +184,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 
 ## Phase 4 — Remote destinations and restore
 
-- [ ] **4a ∥ `git` destination.** `internal/adapter/dest/git`: `push --prune` with explicit
+- [x] `508bd90` **4a ∥ `git` destination.** `internal/adapter/dest/git`: `push --prune` with explicit
       refspecs to a URL template, with optional `git init --bare` over SSH. A renamed repo pushes
       to its new URL, and the old target is left alone and reported. Records: 0005, 0007. Verify:
       push to a `file://` bare repo; the archived refs arrive and `refs/gbu/incoming/` doesn't; a
@@ -312,3 +312,7 @@ One line per entry, dated, newest last.
 - 2026-12-05: 3b merged after review (PASS); fixed from it: a control character in a path could add
   a crontab entry or unit directive, and `schedule status` blamed the config for a shell's PATH.
   Follow-up for 3c: the `command` credential source runs `os/exec` itself, not `lib/command`.
+- 2026-12-05: fixed the `gatedDest` panic: the test helper closed its channel twice when updates
+  overlapped (20 runs failed reliably before, 1000 passed after). Product code was not at fault.
+- 2026-12-05: 4a merged after review (PASS); fixed from it: archive refspecs now go in batches of
+  500 so a rebuilt cache can't overflow the argument limit, and `http://` targets are refused.
