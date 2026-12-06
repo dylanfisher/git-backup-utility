@@ -1,5 +1,6 @@
 // Package file is the credential source of kind "file": a credential read from a file that
-// only its owner can read (record 0003).
+// only its owner can read. It is also the credential store that keeps such files, for a Linux
+// machine without a Secret Service (record 0003).
 package file
 
 import (

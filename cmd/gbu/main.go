@@ -42,14 +42,20 @@ func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.W
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
 		Scheduler: scheduler, Executable: os.Executable,
-		Credentials: credentials,
+		Credentials: credentials, Store: store,
 	})
 }
 
 // credentials makes one credential source per configured credential, reading environment
-// variables through e. A settings type with no case here is a kind added to config without
-// its adapter, a programming error.
+// variables through e and this machine's credential store.
 func credentials(cfg config.Config, e config.Env) *core.Credentials {
+	return credentialsFrom(cfg, e, store)
+}
+
+// credentialsFrom makes one credential source per configured credential, reading environment
+// variables through e and stored credentials from what newStore returns. A settings type with
+// no case here is a kind added to config without its adapter, a programming error.
+func credentialsFrom(cfg config.Config, e config.Env, newStore func(config.Env) (core.CredentialStore, error)) *core.Credentials {
 	srcs := map[string]core.CredentialSource{}
 	for _, c := range cfg.Credentials {
 		switch set := c.Settings.(type) {
@@ -59,6 +65,13 @@ func credentials(cfg config.Config, e config.Env) *core.Credentials {
 			srcs[c.Name] = file.New(set.Path)
 		case config.CommandCredential:
 			srcs[c.Name] = command.New(set.Command)
+		case config.KeychainCredential:
+			st, err := newStore(e)
+			if err != nil {
+				srcs[c.Name] = core.CredentialSourceFunc(func(context.Context) (core.Secret, error) { return core.Secret{}, err })
+				continue
+			}
+			srcs[c.Name] = core.StoredCredential(st, c.Name)
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for credential %s's settings %T", c.Name, set))
 		}

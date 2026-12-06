@@ -9,6 +9,8 @@ import (
 
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
+	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/core/coretest"
 )
 
 func TestCredentialsResolvesEveryKind(t *testing.T) {
@@ -21,12 +23,17 @@ func TestCredentialsResolvesEveryKind(t *testing.T) {
 		{Name: "e", Settings: config.EnvCredential{Variable: "TOKEN"}},
 		{Name: "f", Settings: config.FileCredential{Path: file}},
 		{Name: "c", Settings: config.CommandCredential{Command: "echo from-command"}},
+		{Name: "k", Settings: config.KeychainCredential{}},
 	}}
 	env := config.Env{Getenv: func(k string) string { return map[string]string{"TOKEN": "from-env"}[k] }}
+	st := coretest.NewCredentialStore()
+	if err := st.Set(t.Context(), "k", core.NewSecret("from-store")); err != nil {
+		t.Fatal(err)
+	}
 
-	creds := credentials(cfg, env)
+	creds := credentialsFrom(cfg, env, func(config.Env) (core.CredentialStore, error) { return st, nil })
 
-	for name, want := range map[string]string{"e": "from-env", "f": "from-file", "c": "from-command"} {
+	for name, want := range map[string]string{"e": "from-env", "f": "from-file", "c": "from-command", "k": "from-store"} {
 		got, err := creds.Resolve(t.Context(), name)
 		if err != nil || got.Reveal() != want {
 			t.Errorf("Resolve(%q) = %q, %v; want %q", name, got.Reveal(), err, want)
