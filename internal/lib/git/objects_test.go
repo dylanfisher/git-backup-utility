@@ -68,3 +68,32 @@ func TestReachableObjects(t *testing.T) {
 		t.Errorf("ReachableObjects = %v, want the commit %s, its tree and the blob %s", got, main, blob)
 	}
 }
+
+// fsck repeats the same line for each object of a damaged pack; the error says it once.
+func TestFsckSaysEachLineOnce(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	dir, _ := filledBare(t, r)
+	if _, err := r.Run(t.Context(), git.Cmd{GitDir: dir, Args: []string{"repack", "-a", "-d", "-q"}}); err != nil {
+		t.Fatal(err)
+	}
+	packs, err := filepath.Glob(filepath.Join(dir, "objects", "pack", "*.pack"))
+	if err != nil || len(packs) != 1 {
+		t.Fatalf("packs = %v, %v; want one", packs, err)
+	}
+	// git writes packs read-only.
+	if err := os.Chmod(packs[0], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(packs[0], 40); err != nil {
+		t.Fatal(err)
+	}
+	err = r.Fsck(t.Context(), dir)
+	if err == nil {
+		t.Fatal("Fsck = nil for a damaged pack")
+	}
+	lines := strings.Split(err.Error(), "\n")
+	if len(slices.Compact(slices.Sorted(slices.Values(lines)))) != len(lines) {
+		t.Errorf("Fsck repeats lines:\n%v", err)
+	}
+}

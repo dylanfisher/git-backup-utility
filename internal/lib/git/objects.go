@@ -9,11 +9,21 @@ import (
 // Fsck checks the repository at gitDir with git fsck --full: every object, loose or packed,
 // is whole, and every object a ref or the reflog reaches is present. Dangling objects aren't
 // reported, since archive refs and staging leave them in every cache. fsck writes missing and
-// broken links to stdout, so the error carries stdout as well as stderr.
+// broken links to stdout, so the error carries stdout as well as stderr, each line once: a
+// damaged pack makes fsck repeat the same line for every object it tries to read there.
 func (r *Runner) Fsck(ctx context.Context, gitDir string) error {
 	out, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"fsck", "--full", "--no-dangling", "--no-progress"}})
 	if gerr := (*Error)(nil); errors.As(err, &gerr) {
-		gerr.Stderr = strings.TrimSpace(strings.TrimSpace(string(out)) + "\n" + gerr.Stderr)
+		var lines []string
+		seen := map[string]bool{}
+		for line := range strings.Lines(string(out) + "\n" + gerr.Stderr) {
+			line = strings.TrimSpace(line)
+			if line != "" && !seen[line] {
+				seen[line] = true
+				lines = append(lines, line)
+			}
+		}
+		gerr.Stderr = strings.Join(lines, "\n")
 	}
 	return err
 }
