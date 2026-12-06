@@ -26,8 +26,8 @@ the owner approves with Touch ID) and stores the result in the OS credential sto
 source reads it from then on. On macOS gbu calls `/usr/bin/security`, so Keychain's access list
 names `security` rather than gbu, and an upgraded gbu binary doesn't trigger a new prompt. On
 Linux it calls `secret-tool` when a Secret Service is running, and otherwise writes a `0600` file
-under `~/.config/gbu/`. Both the command and keychain sources ship in v1. The secret reaches the
-store on the child's stdin, never as an argument, where `ps` would show it.
+under `~/.config/gbu/secrets/`. Both the command and keychain sources ship in v1. The secret
+reaches the store on the child's stdin, never as an argument, where `ps` would show it.
 
 The docs recommend a read-only, fine-grained GitHub token with an expiry. gbu warns when the
 token it is given can write, and when it expires within 14 days. A token the host rejects is
@@ -84,3 +84,47 @@ supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.
   and the value kept, so a command runs once.
 - 2026-12-05: step 2b. Settled what "can write" can detect: classic and OAuth tokens' scopes,
   and nothing for fine-grained tokens, which GitHub doesn't expose. Settled the expiry header.
+- 2026-12-05: step 3c, the keychain source and `gbu auth`.
+  - **How the secret reaches `security`.** `add-generic-password` takes the password only as
+    `-w <secret>`, which `ps` shows, or, with `-w` last, from a prompt that reads the terminal,
+    not stdin. `security -i` (interactive mode, in `man security`) reads commands from stdin,
+    so gbu runs `/usr/bin/security -i` and writes one line to it:
+    `add-generic-password -U -s gbu -a <name> -X <hex>`. The process list shows only
+    `security -i`. `-X` takes the password as hex, so no byte of it needs quoting on that line,
+    and `-U` replaces an item that exists. Probed read-only on macOS 26: interactive mode exits
+    with the failing command's code (44 for an item not found), prints no prompt when stdin
+    isn't a terminal, and its errors name the command, not its arguments. It reads lines of at
+    most 4095 bytes and runs the rest of a longer line as a command of its own, whose error
+    quotes that rest, so gbu refuses a secret over 1024 bytes before running `security`. An
+    error whose text holds the secret, plain or hex, is replaced by one with the exit code
+    only. Reads are `security find-generic-password -s gbu -a <name> -w`; removes are
+    `delete-generic-password`.
+  - **Items and names.** Every item has service `gbu` and the credential's name as its account
+    (`secret-tool` gets the same pair as attributes, and the label `gbu <name>`). A stored
+    credential's name is letters, digits, `.`, `_` and `-`, starting with a letter or digit, so
+    it is safe as a word on `security`'s line and as a file name, and never reads as a flag.
+  - **Access from a scheduled run.** gbu passes neither `-A` (any app reads the item without
+    asking) nor `-T`. By default the item trusts the app that created it, `security`, and gbu
+    reads through `security` too, so the launchd job reads it with no prompt while other apps
+    still need approval, and an upgraded gbu needs no new approval. The job runs in the user's
+    session; a locked login keychain fails the read loudly. Each call to `security` or
+    `secret-tool` times out after 60 seconds, as a credential command does, so an approval
+    dialog no one answers at 3 a.m. fails the run instead of holding it.
+  - **Linux.** `secret-tool store` reads the secret from stdin when stdin isn't a terminal.
+    `secret-tool lookup` exiting 1 with nothing on stderr means not stored; with a message, it
+    is an error. `clear` succeeds whether or not an item matched, so `remove` looks the item
+    up first. gbu writes to the Secret Service when `secret-tool` is on `PATH` and
+    `DBUS_SESSION_BUS_ADDRESS` is set, and otherwise to `~/.config/gbu/secrets/<name>`
+    (`$XDG_CONFIG_HOME` honored; folder 0700, file 0600, written to a temporary file and
+    renamed). It reads the files first, then the Secret Service when `secret-tool` is on `PATH`,
+    so a cron run, which gets no bus variable ([0012](0012-schedules.md)), still finds a secret
+    stored as a file. Storing to the Secret Service removes a file copy, which would otherwise
+    hide it. Other systems have no store; a keychain credential there fails with that error.
+  - **`gbu auth`.** `gbu auth set <name> --from-command "<cmd>"` reads the command as a
+    credential of kind `command` is (60-second timeout, process-group kill, trailing line
+    breaks dropped, empty refused, errors quote stderr only), then stores it, and prints only
+    where it stored it. It doesn't need the config: the name is checked, not looked up, so the
+    secret can be stored before the config refers to it. `gbu auth remove <name>` fails (exit
+    1) when nothing is stored under the name. No `--from-stdin`: gbu's commands take no stdin
+    yet, and `--from-command "cat <file>"` or a password manager's CLI covers the cases it
+    would.
