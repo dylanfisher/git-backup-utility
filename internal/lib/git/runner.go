@@ -46,6 +46,9 @@ type Runner struct {
 	version version
 	// waitDelay is defaultWaitDelay outside tests.
 	waitDelay time.Duration
+	// cred, when set, is sent to remotes at its URL (WithCredential). A pointer, so fmt
+	// printing a Runner shows an address, not the password.
+	cred *Credential
 }
 
 // Cmd is one git invocation.
@@ -100,7 +103,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 // deadline passes, git and every process it started are terminated, and the *Error wraps
 // ctx.Err().
 func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
-	var args []string
+	args, credEnv := credentialArgs(r.cred)
 	if c.GitDir != "" {
 		if err := checkAbs("git dir", c.GitDir); err != nil {
 			return nil, err
@@ -116,7 +119,7 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	if cmd.Dir == "" {
 		cmd.Dir = "/"
 	}
-	cmd.Env = append(baseEnv(os.Environ()), c.Env...)
+	cmd.Env = append(append(baseEnv(os.Environ()), credEnv...), c.Env...)
 	cmd.Stdin = c.Stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
