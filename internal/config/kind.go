@@ -20,7 +20,9 @@ type kind[S any] struct {
 	doc         string
 	exampleName string // the "name" in the default file's example
 	keys        []key
-	build       func(values) S
+	// check, when set, returns a problem that involves more than one key, or "" for none.
+	check func(values) string
+	build func(values) S
 }
 
 // kindedList is the type of "sources" and "destinations": a non-empty list of objects, each
@@ -136,6 +138,12 @@ func (l *kindedList[S]) entry(d *decoder, path string, n *node) (named[S], bool)
 	vals, ok := decodeObject(d, path, n, append(l.common(), k.keys...))
 	if !ok {
 		return named[S]{}, false
+	}
+	if k.check != nil {
+		if msg := k.check(vals); msg != "" {
+			d.at(n.off, path, "%s", msg)
+			return named[S]{}, false
+		}
 	}
 	return named[S]{name: vals.str(nameKey), settings: k.build(vals)}, true
 }
