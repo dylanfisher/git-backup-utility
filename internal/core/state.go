@@ -123,30 +123,46 @@ func (r Repo) Key() (string, error) {
 	return "path:" + rel, nil
 }
 
-// loadState reads the state file at path. A missing file is an empty state. A file that
-// doesn't decode, or holds a place that makes no valid path, is discarded with a warning on
-// log and read as empty: the state has one shape (AGENTS.md, pre-release), and losing it costs
-// only the rename mapping and the unlisted flags. Any other read error is returned, since writing
-// over a file gbu couldn't read could hide why.
-func loadState(path string, log *slog.Logger) (*State, error) {
+// ErrStateMismatch marks a state file that was read but can't be used: it doesn't decode into
+// State, or holds a place that makes no valid path. A run discards such a file.
+var ErrStateMismatch = errors.New("the run state doesn't match this gbu")
+
+// ReadState reads the state file at path and checks it. A missing file is an error wrapping
+// fs.ErrNotExist, and a file that can't be used one wrapping ErrStateMismatch; any other error
+// is the read's.
+func ReadState(path string) (*State, error) {
 	var st State
 	err := file.ReadJSON(path, &st)
+	if err != nil {
+		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+			return nil, err
+		}
+	} else {
+		err = st.check()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStateMismatch, err)
+	}
+	return &st, nil
+}
+
+// loadState reads the state file at path. A missing file is an empty state. A file that
+// doesn't match (ErrStateMismatch) is discarded with a warning on log and read as empty: the
+// state has one shape (AGENTS.md, pre-release), and losing it costs only the rename mapping and
+// the unlisted flags. Any other read error is returned, since writing over a file gbu couldn't
+// read could hide why.
+func loadState(path string, log *slog.Logger) (*State, error) {
+	st, err := ReadState(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return &State{Repos: map[string]*RepoState{}}, nil
-	case err == nil:
-		err = st.check()
-	default:
-		var pe *fs.PathError
-		if errors.As(err, &pe) {
-			return nil, fmt.Errorf("read the run state: %w", err)
-		}
-	}
-	if err != nil {
+	case errors.Is(err, ErrStateMismatch):
 		log.Warn("run state doesn't match this gbu; discarded, backups are kept", "path", path, "err", err)
 		return &State{Repos: map[string]*RepoState{}}, nil
+	case err != nil:
+		return nil, fmt.Errorf("read the run state: %w", err)
 	}
-	return &st, nil
+	return st, nil
 }
 
 // check fails on a state that decoded but can't be used: an empty entry or a place that makes
