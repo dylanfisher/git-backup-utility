@@ -220,6 +220,19 @@ func TestWithCredentialRefusesWhatGitCannotScope(t *testing.T) {
 		{URL: "https://github.com/me", Username: "u", Password: secret},
 		{URL: "https://u@github.com", Username: "u", Password: secret},
 		{URL: "https://github.com?x", Username: "u", Password: secret},
+		// git splits -c at the first "=", so a host holding one would name another key and value.
+		{URL: "https://github.com.helper=!x", Username: "u", Password: secret},
+		// "*" is a wildcard in git's URL matching.
+		{URL: "https://*.com", Username: "u", Password: secret},
+		{URL: "https://git$IFS.com", Username: "u", Password: secret},
+		{URL: "https://git!hub.com", Username: "u", Password: secret},
+		{URL: "https://git%41hub.com", Username: "u", Password: secret},
+		{URL: "https://git hub.com", Username: "u", Password: secret},
+		{URL: "https://git\x01hub.com", Username: "u", Password: secret},
+		{URL: "https://github.com:12a", Username: "u", Password: secret},
+		// Plain http would send the password unencrypted, except to this machine.
+		{URL: "http://github.com", Username: "u", Password: secret},
+		{URL: "http://192.168.1.2:8080", Username: "u", Password: secret},
 		{URL: "https://github.com", Username: "", Password: secret},
 		{URL: "https://github.com", Username: "u", Password: ""},
 		{URL: "https://github.com", Username: "u", Password: secret + "\nhost=evil.example"},
@@ -229,6 +242,31 @@ func TestWithCredentialRefusesWhatGitCannotScope(t *testing.T) {
 			t.Errorf("WithCredential(%q, %q) = nil error, want a refusal", c.URL, c.Username)
 		} else if strings.Contains(err.Error(), secret) {
 			t.Errorf("error holds the password: %v", err)
+		}
+	}
+}
+
+// A URL holding userinfo is refused with an error that leaves the userinfo out, since it can
+// hold a password.
+func TestWithCredentialErrorOmitsUserinfo(t *testing.T) {
+	t.Parallel()
+	_, err := gittest.Runner(t).WithCredential(git.Credential{URL: "https://me:" + secret + "@github.com", Username: "u", Password: "p"})
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Errorf("WithCredential = %v, want a refusal without the userinfo", err)
+	}
+}
+
+// https goes anywhere a valid host names; plain http only to this machine, where the
+// password doesn't cross a network, as the test servers do.
+func TestWithCredentialAcceptsHTTPSAndLoopbackHTTP(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	for _, u := range []string{
+		"https://github.com", "https://git.example.com:8443", "https://[2001:db8::1]:443",
+		"http://127.0.0.1:1234", "http://[::1]:1234", "http://localhost:1234",
+	} {
+		if _, err := r.WithCredential(git.Credential{URL: u, Username: "u", Password: "p"}); err != nil {
+			t.Errorf("WithCredential(%q) = %v, want it accepted", u, err)
 		}
 	}
 }

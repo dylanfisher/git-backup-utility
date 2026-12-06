@@ -106,8 +106,10 @@ func (c *cache) withAuth(ctx context.Context, repo Repo) (*cache, error) {
 		return nil, fmt.Errorf("credential %q: the run has no credentials", name)
 	}
 	u, err := url.Parse(repo.CloneURL)
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
-		return nil, fmt.Errorf("credential %q: clone URL %s isn't http(s), so it has no host to send the credential to",
+	// Plain http would send the secret unencrypted; only to this machine, as test servers
+	// serve, does it cross no network.
+	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !git.IsLoopback(u.Hostname())) {
+		return nil, fmt.Errorf("credential %q: clone URL %s isn't https, or http to this machine, so the credential isn't sent to it",
 			name, git.WithoutUserinfo(repo.CloneURL))
 	}
 	secret, err := c.creds.Resolve(ctx, name)

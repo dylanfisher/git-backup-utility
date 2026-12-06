@@ -51,23 +51,28 @@ func TestRunFetchesWithTheRepoCredential(t *testing.T) {
 }
 
 // A repo whose credential can't be had fails on its own, naming the credential, and the server
-// gets no request. So does one with no resolver in the options, and one whose clone URL isn't
-// http(s), which has no host for git to scope the credential to.
+// gets no request. So does one with no resolver in the options, one whose clone URL isn't
+// http(s), which has no host for git to scope the credential to, and one on plain http to
+// another machine, which would carry the secret unencrypted.
 func TestRunFailsARepoWhoseCredentialCannotBeUsed(t *testing.T) {
 	t.Parallel()
 	broken := coretest.NewCredential(authToken)
 	broken.Fail(errors.New("boom"))
 	creds := core.NewCredentials(map[string]core.CredentialSource{"gh": broken})
+	good := core.NewCredentials(map[string]core.CredentialSource{"gh": coretest.NewCredential(authToken)})
 	tests := []struct {
 		name  string
 		creds *core.Credentials
-		local bool
-		want  string
+		// cloneURL replaces the server's URL: "local" for the upstream's path, "remote" for
+		// plain http to an address off this machine.
+		cloneURL string
+		want     string
 	}{
-		{"credential fails", creds, false, `credential "gh": boom`},
-		{"no such credential", creds, false, `no credential is called "nope"`},
-		{"no resolver", nil, false, `credential "gh"`},
-		{"local clone URL", core.NewCredentials(map[string]core.CredentialSource{"gh": coretest.NewCredential(authToken)}), true, "http(s)"},
+		{"credential fails", creds, "", `credential "gh": boom`},
+		{"no such credential", creds, "", `no credential is called "nope"`},
+		{"no resolver", nil, "", `credential "gh"`},
+		{"local clone URL", good, "local", "isn't https"},
+		{"plain http off this machine", good, "remote", "isn't https"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -79,8 +84,11 @@ func TestRunFailsARepoWhoseCredentialCannotBeUsed(t *testing.T) {
 				auth.Credential = "nope"
 			}
 			repo, srv := f.authRepo(auth)
-			if tt.local {
+			switch tt.cloneURL {
+			case "local":
 				repo.CloneURL = f.up.Dir
+			case "remote":
+				repo.CloneURL = "http://192.0.2.1/o/up.git" // TEST-NET-1: nothing answers
 			}
 			opts := f.options(coretest.NewSource("src", repo))
 			opts.Credentials = tt.creds

@@ -59,6 +59,18 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   one scheme and host, so git doesn't call it for any other, a redirect's target included. A
   username or password holding a line break or NUL, which git's credential protocol can't
   carry, is refused. Fetch, `ls-remote` and push all go through the same runner.
+  - The host must be letters, digits, `.` and `-`, or a bracketed IPv6 address, with an
+    optional port. git splits `-c` at the first `=`, and Go's URL parser accepts `=`, `$`, `!`
+    and `*` in a host, so `https://github.com.helper=!cmd` would otherwise set a helper of its
+    own for github.com; `*` is a wildcard in git's URL matching. `WithCredential` checks this
+    itself, whatever its caller checked.
+  - The scheme must be https. Plain http is accepted only to this machine (`localhost` or a
+    loopback address), where the secret crosses no network: that is where the test servers
+    run. The cache checks the same before resolving the secret.
+  - The two variables are in the environment of git and of every process it starts:
+    `git-remote-https`, the helper, an ssh or proxy command. Processes of the same user can
+    read a process's environment (`ps eww` on macOS, `/proc/<pid>/environ` on Linux); other
+    users can't. That is the same boundary as the user's own files, which hold the cache.
 - Which repo gets which credential: `core.Repo.Auth` names a credential and the username to
   send, never the secret, since the summary and log lines print repos. The cache resolves the
   name through the run's `Credentials` when it fetches, and scopes it to the clone URL's
@@ -115,3 +127,6 @@ user's own credential helper isn't consulted.
   credential (`Repo.Auth`, resolved at fetch time). List sources send no credential. Known
   limit: when a `list` source and a `github` source list the same clone URL, the first listed
   wins, so a list source named first fetches that repo without the token.
+- 2026-12-05: step 2c security review. `WithCredential` checks the host's characters and
+  requires https, or http to this machine only; the cache requires the same. Noted who can
+  read the variables.

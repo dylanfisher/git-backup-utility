@@ -2,7 +2,9 @@ package git
 
 import (
 	"fmt"
+	"net"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -44,14 +46,21 @@ const helper = `!f() { cat >/dev/null; test "$1" = get || return 0; printf 'user
 // for fetching and pushing over HTTP(S) (record 0007). git asks a credential helper that reads
 // the password from the child's environment; the list of helpers is emptied first, so no
 // helper from the repository's config, or any other, answers instead or stores the password.
-// The password is in no argument, URL or file. It refuses a URL with anything but a scheme
-// and host, since git would match its path only with credential.useHttpPath, and a username
-// or password git's credential protocol can't carry.
+// The password is in no argument, URL or file.
+//
+// It refuses a URL with anything but a scheme and host, since git would match its path only
+// with credential.useHttpPath; a host with any character but letters, digits, "." and "-" (or
+// a bracketed IPv6 address), since git splits -c at the first "=" and reads "*" as a
+// wildcard; plain http except to this machine (IsLoopback), where the password would cross a
+// network unencrypted; and a username or password git's credential protocol can't carry.
 func (r *Runner) WithCredential(cred Credential) (*Runner, error) {
 	u, err := url.Parse(cred.URL)
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil ||
-		u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, fmt.Errorf("git: credential URL %q isn't an http(s) scheme and host alone", cred.URL)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery ||
+		u.Fragment != "" || !credentialHost.MatchString(u.Host) {
+		return nil, fmt.Errorf("git: credential URL %q isn't an http(s) scheme and host alone", WithoutUserinfo(cred.URL))
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !IsLoopback(u.Hostname())) {
+		return nil, fmt.Errorf("git: credential URL %q isn't https, or http to this machine", cred.URL)
 	}
 	for _, f := range []struct{ name, value string }{{"username", cred.Username}, {"password", cred.Password}} {
 		switch {
@@ -64,6 +73,22 @@ func (r *Runner) WithCredential(cred Credential) (*Runner, error) {
 	c := *r
 	c.cred = &cred
 	return &c, nil
+}
+
+// credentialHost is a host git's config can name in credential.<url>.helper without the host
+// changing the key: letters, digits, "." and "-", or a bracketed IPv6 address, then an
+// optional port.
+var credentialHost = regexp.MustCompile(`^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$`)
+
+// IsLoopback reports whether host, without a port or brackets, names this machine: "localhost"
+// or a loopback IP address. Traffic to it doesn't cross a network, so plain http there exposes
+// a credential to no one; only test servers are expected there.
+func IsLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // credentialArgs returns the options that point git at the helper for cred's URL, after
