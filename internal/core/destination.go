@@ -24,9 +24,9 @@ type Renamer interface {
 	// can't rename a repo on another host and moves nothing.
 	//
 	// left describes an old copy Rename left in place, such as the old URL without its
-	// userinfo, for the run summary; it is "" when nothing was left. When from has no copy
-	// here, Rename changes nothing and returns an error wrapping fs.ErrNotExist, and the run
-	// goes on to Update, which makes a new copy. When to's place is taken already, it changes
+	// userinfo, for the run summary; it is "" when nothing was left. When from has no copy of
+	// its own here (none at all, or the one at to's place already), Rename changes nothing
+	// and returns an error wrapping fs.ErrNotExist, and the run goes on to Update. When to's place is taken already, it changes
 	// nothing and returns an error wrapping fs.ErrExist. On that or any other error the run
 	// fails the repo at this destination without calling Update, and tries again next run, so
 	// an error must leave a whole copy at one place or the other.
