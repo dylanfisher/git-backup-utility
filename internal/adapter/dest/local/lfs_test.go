@@ -1,10 +1,12 @@
 package local_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,5 +127,94 @@ func TestRenameMovesLFSObjects(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "example.com", "me", "proj.git")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("old copy: %v, want it gone", err)
+	}
+}
+
+// An object the copy has counts as present only when it is a plain file of the cache's size;
+// anything else, such as a truncated file or a folder in its place, fails the update.
+func TestUpdateRefusesAMismatchedLFSObject(t *testing.T) {
+	t.Parallel()
+	for name, plant := range map[string]func(t *testing.T, dest string){
+		"other size": func(t *testing.T, dest string) { putLFSObject(t, dest, oidA, "object") },
+		"a folder": func(t *testing.T, dest string) {
+			if err := os.MkdirAll(lfsObject(dest, oidA), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			root := t.TempDir()
+			d := local.New("disk", root, f.r, f.clk)
+			putLFSObject(t, f.cache, oidA, "object a")
+			plant(t, filepath.Join(root, "example.com", "me", "proj.git"))
+
+			err := d.Update(t.Context(), f.repo, f.cache)
+
+			if err == nil || !strings.Contains(err.Error(), "LFS") || !strings.Contains(err.Error(), oidA) {
+				t.Errorf("Update() = %v, want an LFS error naming the object", err)
+			}
+		})
+	}
+}
+
+// Temporary files an interrupted copy left in lfs/tmp are removed; others there are not.
+func TestUpdateRemovesLeftoverLFSTempFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	root := t.TempDir()
+	d := local.New("disk", root, f.r, f.clk)
+	putLFSObject(t, f.cache, oidA, "object a")
+	tmp := filepath.Join(root, "example.com", "me", "proj.git", "lfs", "tmp")
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"gbu-123", "git-lfs-own"} {
+		if err := os.WriteFile(filepath.Join(tmp, name), []byte("partial"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+
+	var left []string
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if !slices.Equal(left, []string{"git-lfs-own"}) {
+		t.Errorf("lfs/tmp holds %q, want only git-lfs-own", left)
+	}
+}
+
+// A canceled copy stops, leaves nothing under the object's name and removes its temporary
+// file.
+func TestCopyFileHonorsCancel(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.WriteFile(src, []byte(strings.Repeat("x", 1<<20)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	tmp := filepath.Join(dir, "tmp")
+
+	err := local.CopyFile(ctx, src, filepath.Join(dir, "dst"), tmp)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("CopyFile() = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dst")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("dst: %v, want it absent", err)
+	}
+	if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+		t.Errorf("tmp = %v, %v; want it empty", left, err)
 	}
 }
