@@ -16,7 +16,13 @@ import (
 var _ core.CredentialSource = (*CredentialSource)(nil)
 
 // CredentialSource reads a credential from a file.
-type CredentialSource struct{ path string }
+type CredentialSource struct {
+	path string
+	// strict also refuses a file group or others can write, or that user uid doesn't own. The
+	// store's files are held to it: gbu wrote them, so neither is ever right.
+	strict bool
+	uid    int
+}
 
 // New returns a source that reads the file at path, an absolute path.
 func New(path string) *CredentialSource { return &CredentialSource{path: path} }
@@ -51,6 +57,11 @@ func (s *CredentialSource) read(f *os.File) (core.Secret, error) {
 	if perm := info.Mode().Perm(); perm&0o044 != 0 {
 		return core.Secret{}, fmt.Errorf("%s is readable by group or others (mode %04o); run chmod 600 %s",
 			s.path, perm, s.path)
+	}
+	if s.strict {
+		if err := checkOwned(s.path, info, s.uid, "600"); err != nil {
+			return core.Secret{}, err
+		}
 	}
 	b, err := io.ReadAll(f)
 	if err != nil {

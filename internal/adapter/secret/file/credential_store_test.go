@@ -119,3 +119,93 @@ func TestStoreReadRefusesAFileOthersCanRead(t *testing.T) {
 		t.Errorf("Read error = %v, want the mode refused", err)
 	}
 }
+
+func TestStoreReadRefusesAFileOthersCanWrite(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gh")
+	if err := os.WriteFile(path, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o620); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := NewStore(dir).Read(t.Context(), "gh")
+
+	if err == nil || !strings.Contains(err.Error(), "writable by group or others") {
+		t.Errorf("Read error = %v, want the mode refused", err)
+	}
+}
+
+func TestStoreReadRefusesAFileSomeoneElseOwns(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gh")
+	if err := os.WriteFile(path, []byte("tok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A file can't be given to another user without root, so the source is told it runs as
+	// someone else.
+	src := &CredentialSource{path: path, strict: true, uid: os.Getuid() + 1}
+
+	_, err := src.Read(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "is owned by uid") {
+		t.Errorf("Read error = %v, want the owner refused", err)
+	}
+}
+
+func TestStoreRefusesAnUnsafeFolder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		make func(t *testing.T, dir string)
+		want string
+	}{
+		{"symlink", func(t *testing.T, dir string) {
+			if err := os.Symlink(t.TempDir(), dir); err != nil {
+				t.Fatal(err)
+			}
+		}, "is a symlink"},
+		{"file", func(t *testing.T, dir string) {
+			if err := os.WriteFile(dir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "not a folder"},
+		{"group-writable", func(t *testing.T, dir string) {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, 0o770); err != nil {
+				t.Fatal(err)
+			}
+		}, "writable by group or others"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "secrets")
+			tc.make(t, dir)
+			st := NewStore(dir)
+
+			_, rerr := st.Read(t.Context(), "gh")
+			for i, err := range []error{st.Set(t.Context(), "gh", core.NewSecret("tok")), rerr, st.Remove(t.Context(), "gh")} {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("method %d error = %v, want %q", i, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestStoreRefusesAFolderSomeoneElseOwns(t *testing.T) {
+	t.Parallel()
+	st := NewStore(t.TempDir())
+	st.uid = os.Getuid() + 1
+
+	err := st.Set(t.Context(), "gh", core.NewSecret("tok"))
+
+	if err == nil || !strings.Contains(err.Error(), "is owned by uid") {
+		t.Errorf("Set error = %v, want the owner refused", err)
+	}
+}
