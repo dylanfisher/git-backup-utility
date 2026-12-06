@@ -18,13 +18,14 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git/gittest"
 )
 
-// copyRestorer restores from one bare repo, as a local destination would, and returns err
-// after the fetch when set.
+// copyRestorer restores from one bare repo, as a local destination would, then calls after
+// when set, and returns err.
 type copyRestorer struct {
-	git  *git.Runner
-	dir  string
-	head string
-	err  error
+	git   *git.Runner
+	dir   string
+	head  string
+	err   error
+	after func(gitDir string)
 }
 
 func (c *copyRestorer) Name() string { return "copy" }
@@ -36,6 +37,9 @@ func (c *copyRestorer) Update(context.Context, core.Repo, string) error {
 func (c *copyRestorer) Restore(ctx context.Context, _ core.Repo, gitDir string) (string, error) {
 	if err := c.git.Fetch(ctx, gitDir, c.dir, core.RestoreRefspecs, false); err != nil {
 		return "", err
+	}
+	if c.after != nil {
+		c.after(gitDir)
 	}
 	return c.head, c.err
 }
@@ -104,7 +108,7 @@ func (f *restoreFixture) out(t *testing.T, dir string, args ...string) string {
 func TestRestoreChecksOutTheCopysHEAD(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t)
-	to := filepath.Join(t.TempDir(), "a", "restored")
+	to := filepath.Join(t.TempDir(), "restored")
 	got, err := f.restore(t, to, "")
 	if err != nil {
 		t.Fatal(err)
@@ -290,4 +294,76 @@ func dirNames(t *testing.T, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+// A failure in a folder that existed removes only the .git restore made, never what someone
+// else put there meanwhile.
+func TestRestoreFailureKeepsWhatOthersPut(t *testing.T) {
+	t.Parallel()
+	f := newRestoreFixture(t)
+	to := t.TempDir()
+	f.copy.after = func(string) {
+		if err := os.WriteFile(filepath.Join(to, "theirs"), nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	f.copy.err = errors.New("copy failed")
+	if _, err := f.restore(t, to, ""); err == nil {
+		t.Fatal("no error")
+	}
+	if names := dirNames(t, to); !slices.Equal(names, []string{"theirs"}) {
+		t.Errorf("folder holds %v, want only theirs", names)
+	}
+}
+
+// The folder above --to must exist; restore creates no tree of folders.
+func TestRestoreNeedsTheParentFolder(t *testing.T) {
+	t.Parallel()
+	f := newRestoreFixture(t)
+	parent := filepath.Join(t.TempDir(), "missing")
+	if _, err := f.restore(t, filepath.Join(parent, "r"), ""); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("err = %v, want fs.ErrNotExist", err)
+	}
+	if _, err := os.Lstat(parent); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("restore created %s: %v", parent, err)
+	}
+}
+
+// A cancel after the copy, during the check, removes the repo rather than calling it damaged.
+func TestRestoreCanceledDuringTheCheckRemovesTheRepo(t *testing.T) {
+	t.Parallel()
+	f := newRestoreFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.copy.after = func(string) { cancel() }
+	to := filepath.Join(t.TempDir(), "r")
+	_, err := core.Restore(ctx, core.RestoreOptions{Git: f.git, From: f.copy, Repo: core.Repo{Host: "h", Owner: "o", Name: "n"}, To: to})
+	if err == nil || strings.Contains(err.Error(), "fails git fsck") {
+		t.Fatalf("err = %v, want a cancel", err)
+	}
+	if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s is still there: %v", to, err)
+	}
+}
+
+// A checkout that fails says the work tree is partial and keeps the LFS error.
+func TestRestoreReportsAPartialCheckout(t *testing.T) {
+	t.Parallel()
+	f := newRestoreFixture(t)
+	to := filepath.Join(t.TempDir(), "r")
+	f.copy.after = func(string) {
+		// No new files can go in the work tree; .git keeps its own mode.
+		if err := os.Chmod(to, 0o555); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { _ = os.Chmod(to, 0o755) })
+	f.copy.err = fmt.Errorf("%w: test", core.ErrLFSNotRestored)
+	got, err := f.restore(t, to, "")
+	if err == nil || !strings.Contains(err.Error(), "work tree is partial") {
+		t.Fatalf("err = %v, want a partial work tree", err)
+	}
+	if !errors.Is(got.LFS, core.ErrLFSNotRestored) || got.Branch != "refs/heads/trunk" {
+		t.Errorf("restored = %+v", got)
+	}
 }

@@ -69,8 +69,9 @@ type Restored struct {
 // 0020): a repo whose .git holds every ref of the copy but staging, archive refs included,
 // checked with git fsck, with opts.Branch or else the copy's HEAD checked out when the copy has
 // that branch. It never writes into a folder that holds anything, and on an error before the
-// check it removes what it wrote, so the next try isn't refused. A repo that fails the check is
-// left in place for a person to look at.
+// check, or a cancel before the check passes, it removes what it wrote, so the next try isn't
+// refused. A repo that fails the check, or whose checkout fails, is left in place for a person
+// to look at, and out.LFS is still set.
 func Restore(ctx context.Context, opts RestoreOptions) (Restored, error) {
 	created, err := claimFolder(opts.To)
 	if err != nil {
@@ -86,13 +87,17 @@ func Restore(ctx context.Context, opts RestoreOptions) (Restored, error) {
 		return Restored{}, errors.Join(err, release(opts.To, created))
 	}
 	if _, err := opts.Git.Run(ctx, git.Cmd{GitDir: gitDir, Args: []string{"fsck", "--no-progress", "--no-dangling"}}); err != nil {
+		if ctx.Err() != nil {
+			// Canceled, not damaged: nothing says the repo is worth keeping.
+			return Restored{}, errors.Join(err, release(opts.To, created))
+		}
 		return Restored{}, fmt.Errorf("the restored repo at %s fails git fsck, and is left there to look at: %w", opts.To, err)
 	}
+	out := Restored{LFS: lfsErr}
 	branches, err := opts.Git.ListRefs(ctx, gitDir, "refs/heads/")
 	if err != nil {
-		return Restored{}, err
+		return out, err
 	}
-	out := Restored{LFS: lfsErr}
 	for _, b := range []string{opts.Branch, head} {
 		if _, ok := branches[b]; ok && b != "" {
 			out.Branch = b
@@ -104,11 +109,15 @@ func Restore(ctx context.Context, opts RestoreOptions) (Restored, error) {
 		return out, nil
 	}
 	if err := opts.Git.SetHEAD(ctx, gitDir, out.Branch); err != nil {
-		return Restored{}, err
+		return out, err
 	}
 	// The work tree is named, so git never looks for one around gitDir.
 	_, err = opts.Git.Run(ctx, git.Cmd{GitDir: gitDir, Args: []string{"--work-tree=" + opts.To, "reset", "--hard", "--quiet"}})
-	return out, err
+	if err != nil {
+		return out, fmt.Errorf("the repo at %s is restored and passed git fsck, but checking out %s failed, so "+
+			"its work tree is partial; run git reset --hard there: %w", opts.To, out.Branch, err)
+	}
+	return out, nil
 }
 
 // fill makes the repo at gitDir and copies the backup into it, returning the copy's HEAD.
@@ -124,6 +133,8 @@ func fill(ctx context.Context, opts RestoreOptions, gitDir string) (string, erro
 
 // claimFolder makes dir, or accepts it when it is an empty folder, and reports whether it made
 // it. Anything else is an error: a restore never writes next to files someone else put there.
+// The folder above dir must exist, so a mistyped path fails instead of growing a tree that a
+// failed restore would leave behind.
 func claimFolder(dir string) (created bool, err error) {
 	if !filepath.IsAbs(dir) {
 		return false, fmt.Errorf("restore folder %q must be an absolute path", dir)
@@ -131,7 +142,7 @@ func claimFolder(dir string) (created bool, err error) {
 	entries, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		if err := os.MkdirAll(dir, 0o777); err != nil {
+		if err := os.Mkdir(dir, 0o777); err != nil {
 			return false, err
 		}
 		return true, nil
@@ -143,22 +154,13 @@ func claimFolder(dir string) (created bool, err error) {
 	return false, nil
 }
 
-// release removes what a failed restore wrote: dir itself when claimFolder made it, else what
-// is inside it, which was empty before.
+// release removes what a failed restore wrote: dir itself when claimFolder made it, else only
+// the .git restore made in it, so anything someone else put there meanwhile stays.
 func release(dir string, created bool) error {
 	if created {
 		return os.RemoveAll(dir)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-			return err
-		}
-	}
-	return nil
+	return os.RemoveAll(filepath.Join(dir, ".git"))
 }
 
 // ArchivedBefore returns the archive refs among refs that were made before t, oldest first:
