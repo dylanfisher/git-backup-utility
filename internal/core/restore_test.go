@@ -357,7 +357,12 @@ func TestRestoreReportsAPartialCheckout(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	t.Cleanup(func() { _ = os.Chmod(to, 0o755) })
+	// t.TempDir's own cleanup can't remove a folder it can't write in.
+	t.Cleanup(func() {
+		if err := os.Chmod(to, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
 	f.copy.err = fmt.Errorf("%w: test", core.ErrLFSNotRestored)
 	got, err := f.restore(t, to, "")
 	if err == nil || !strings.Contains(err.Error(), "work tree is partial") {
