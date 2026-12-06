@@ -135,4 +135,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
   right after the action, before the flags. A missing action or name, a name a store can't
   hold, `set` without `--from-command`, or `--from-command` with `remove` is a usage error
   (exit 2); a failing command or store, or removing a name nothing is stored under, exits 1.
-  `set` prints where it stored the credential on stdout, never the secret.
+  `set` prints where it stored the credential on stdout, never the secret. `set` replaces every
+  other copy and `remove` deletes every copy, on Linux in both the files and the Secret
+  Service; a copy that can't be removed fails the command after the rest are tried.
