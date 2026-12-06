@@ -33,8 +33,16 @@ type CredentialStore interface {
 // on a line that security reads in interactive mode, and stops a name passing as a flag.
 var storedName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// CheckStoredName returns an error for a name a credential store can't hold.
+// maxStoredName caps a stored credential's name, which keeps it a valid file name and leaves
+// room on security's line for the secret.
+const maxStoredName = 128
+
+// CheckStoredName returns an error for a name a credential store can't hold. Every store
+// checks it at the top of each method, and gbu auth before it runs anything.
 func CheckStoredName(name string) error {
+	if len(name) > maxStoredName {
+		return fmt.Errorf("a stored credential's name is at most %d characters; this one is %d", maxStoredName, len(name))
+	}
 	if !storedName.MatchString(name) {
 		return fmt.Errorf("%q can't name a stored credential: use letters, digits, '.', '_' and '-', starting with a letter or digit", name)
 	}
@@ -65,9 +73,10 @@ func StoredCredential(store CredentialStore, name string) CredentialSource {
 
 var _ CredentialStore = (*LayeredStore)(nil)
 
-// LayeredStore is several stores used as one: Set writes to one of them, and Read and Remove
-// use the first that holds the name. Linux uses it for a file and the Secret Service, so a
-// secret stored in either is found (record 0003).
+// LayeredStore is several stores used as one: Set writes to one of them and removes the name
+// from the rest, Read uses the first that holds the name, and Remove removes it from all.
+// Linux uses it for a file and the Secret Service, so a secret stored in either is found
+// (record 0003).
 type LayeredStore struct {
 	write  CredentialStore
 	stores []CredentialStore
@@ -79,23 +88,23 @@ func NewLayeredStore(write CredentialStore, stores ...CredentialStore) *LayeredS
 	return &LayeredStore{write: write, stores: stores}
 }
 
-// Set stores secret in the write store, then removes the name from the stores read before it,
-// since a copy left there would hide the new secret. Stores read after it are left alone: a
-// copy there is never read, and such a store may not be reachable at all, as the Secret
-// Service isn't without a session bus.
+// Set stores secret in the write store, then removes the name from every other store. A copy
+// read before the new one would hide it, and a copy read after it would come back once the
+// new one is removed.
 func (l *LayeredStore) Set(ctx context.Context, name string, secret Secret) error {
 	if err := l.write.Set(ctx, name, secret); err != nil {
 		return err
 	}
+	var errs []error
 	for _, s := range l.stores {
 		if s == l.write {
-			break
+			continue
 		}
 		if err := s.Remove(ctx, name); err != nil && !errors.Is(err, ErrNotStored) {
-			return fmt.Errorf("stored in %s, but removing the old copy from %s failed: %w", l.write.Where(), s.Where(), err)
+			errs = append(errs, fmt.Errorf("stored in %s, but removing the old copy from %s failed: %w", l.write.Where(), s.Where(), err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Read returns the secret from the first store that holds name.
@@ -109,14 +118,26 @@ func (l *LayeredStore) Read(ctx context.Context, name string) (Secret, error) {
 	return Secret{}, ErrNotStored
 }
 
-// Remove deletes name from the first store that holds it.
+// Remove deletes name from every store that holds it, so no older copy is left to be read. It
+// tries every store before returning the failures, and returns ErrNotStored when none held it.
 func (l *LayeredStore) Remove(ctx context.Context, name string) error {
+	var errs []error
+	removed := false
 	for _, s := range l.stores {
-		if err := s.Remove(ctx, name); !errors.Is(err, ErrNotStored) {
-			return err
+		switch err := s.Remove(ctx, name); {
+		case err == nil:
+			removed = true
+		case !errors.Is(err, ErrNotStored):
+			errs = append(errs, fmt.Errorf("%s: %w", s.Where(), err))
 		}
 	}
-	return ErrNotStored
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if !removed {
+		return ErrNotStored
+	}
+	return nil
 }
 
 // Where names the store Set writes to.

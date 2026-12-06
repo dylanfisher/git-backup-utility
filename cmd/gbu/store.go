@@ -20,10 +20,10 @@ func store(e config.Env) (core.CredentialStore, error) {
 }
 
 // newStore returns the credential store for goos (record 0003). macOS has the keychain. Linux
-// keeps secrets in files under config.SecretsDir, and also reads the Secret Service when
-// secret-tool is on PATH; gbu auth set writes there instead when a session bus is running too.
-// The files are read first, so a run without the bus, such as one cron starts, still finds a
-// secret stored as a file.
+// keeps secrets in files under config.SecretsDir. When secret-tool is on PATH and a session bus
+// runs, it writes to the Secret Service instead and reads the files first, then the Secret
+// Service. Without the bus, as in a run cron starts, secret-tool can't reach the Secret
+// Service, so the store is the files alone.
 func newStore(goos string, e config.Env, r runner.Runner, lookPath func(string) (string, error)) (core.CredentialStore, error) {
 	switch goos {
 	case "darwin":
@@ -34,6 +34,9 @@ func newStore(goos string, e config.Env, r runner.Runner, lookPath func(string) 
 			return nil, err
 		}
 		files := file.NewStore(dir)
+		if e.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+			return files, nil
+		}
 		tool, err := lookPath("secret-tool")
 		if errors.Is(err, exec.ErrNotFound) {
 			return files, nil
@@ -42,11 +45,7 @@ func newStore(goos string, e config.Env, r runner.Runner, lookPath func(string) 
 			return nil, err
 		}
 		service := secrettool.New(r, tool)
-		write := core.CredentialStore(files)
-		if e.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" {
-			write = service
-		}
-		return core.NewLayeredStore(write, files, service), nil
+		return core.NewLayeredStore(service, files, service), nil
 	}
 	return nil, fmt.Errorf("gbu has no credential store on %s; use a credential of kind env, file or command", goos)
 }

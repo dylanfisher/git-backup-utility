@@ -94,21 +94,29 @@ func TestStoreOnLinuxWritesToTheSecretServiceWhenABusRuns(t *testing.T) {
 	}
 }
 
-func TestStoreOnLinuxWithoutABusWritesFilesAndStillReadsTheSecretService(t *testing.T) {
+// Without a bus secret-tool can't reach the Secret Service, so Set couldn't remove an old copy
+// there; the store is the files alone.
+func TestStoreOnLinuxWithoutABusIsFiles(t *testing.T) {
 	t.Parallel()
-	r := &commandtest.Runner{Respond: func(commandtest.Call) ([]byte, error) { return []byte("from-service"), nil }}
+	r := &commandtest.Runner{}
 	env, dir := storeEnv(t, false)
 
 	st, err := newStore("linux", env, r, found)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := st.Set(t.Context(), "gh", core.NewSecret("tok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Remove(t.Context(), "gh"); err != nil {
+		t.Fatal(err)
+	}
 
 	if st.Where() != dir {
 		t.Errorf("Where = %q, want %s", st.Where(), dir)
 	}
-	if got, err := st.Read(t.Context(), "gh"); err != nil || got.Reveal() != "from-service" {
-		t.Errorf("Read = %q, %v; want the Secret Service's value", got.Reveal(), err)
+	if len(r.Calls()) != 0 {
+		t.Errorf("ran %q", r.Lines())
 	}
 }
 
