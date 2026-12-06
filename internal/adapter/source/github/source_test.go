@@ -33,23 +33,25 @@ func TestListFollowsPagesAndReportsEachRepo(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 
+	// Every repo names the source's credential, for the run's git to send to github.com.
+	auth := core.Auth{Credential: "my-token", Username: "x-access-token"}
 	want := []core.Repo{
 		{
 			ID: "github.com/1", Host: "github.com", Owner: "me", Name: "a",
-			CloneURL: "https://github.com/me/a.git", DefaultBranch: "trunk",
+			CloneURL: "https://github.com/me/a.git", DefaultBranch: "trunk", Auth: auth,
 		},
 		{
 			ID: "github.com/1/wiki", Host: "github.com", Owner: "me", Name: "a.wiki",
-			CloneURL: "https://github.com/me/a.wiki.git", Optional: true,
+			CloneURL: "https://github.com/me/a.wiki.git", Optional: true, Auth: auth,
 		},
 		{
 			ID: "github.com/2", Host: "github.com", Owner: "My-Org", Name: "B",
 			CloneURL: "https://github.com/My-Org/B.git", DefaultBranch: "main",
-			Fork: true, Archived: true, Private: true,
+			Fork: true, Archived: true, Private: true, Auth: auth,
 		},
 		{
 			ID: "github.com/3", Host: "github.com", Owner: "me", Name: "c",
-			CloneURL: "https://github.com/me/c.git", DefaultBranch: "main",
+			CloneURL: "https://github.com/me/c.git", DefaultBranch: "main", Auth: auth,
 		},
 	}
 	if !reflect.DeepEqual(repos, want) {

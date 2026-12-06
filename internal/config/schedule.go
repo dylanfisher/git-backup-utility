@@ -1,5 +1,7 @@
 package config
 
+import "time"
+
 // Every is how often "gbu schedule install" runs the backup: the "schedule" key.
 type Every string
 
@@ -9,6 +11,18 @@ const (
 	Daily  Every = "daily"
 	Weekly Every = "weekly"
 )
+
+// Interval returns the time between two scheduled runs. A weekly schedule's is a week, though
+// a change to or from daylight saving time makes one week an hour shorter or longer.
+func (e Every) Interval() time.Duration {
+	switch e {
+	case Hourly:
+		return time.Hour
+	case Weekly:
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
 
 // The values of "scheduler".
 const (

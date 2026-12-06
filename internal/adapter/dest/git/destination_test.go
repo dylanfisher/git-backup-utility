@@ -1,6 +1,8 @@
 package git_test
 
 import (
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -115,7 +117,7 @@ func (f *fixture) dest(t *testing.T, init bool) (*gitdest.Destination, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitdest.New("nas", tmpl, init, f.r, f.clk), filepath.Join(f.root, "example.com", "me", "proj.git")
+	return gitdest.New("nas", tmpl, init, core.Auth{}, nil, f.r, f.clk), filepath.Join(f.root, "example.com", "me", "proj.git")
 }
 
 // newTarget creates an empty bare repo at path, as a person would before the first run.
@@ -229,7 +231,7 @@ func TestUpdateWithInitOverSSH(t *testing.T) {
 	}
 	f.repo.Name = `it's "a" $(repo)`
 
-	if err := gitdest.New("nas", tmpl, true, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := gitdest.New("nas", tmpl, true, core.Auth{}, nil, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 
@@ -268,7 +270,7 @@ func TestUpdateRefusesTwoReposWithOneTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := gitdest.New("nas", tmpl, true, f.r, f.clk)
+	d := gitdest.New("nas", tmpl, true, core.Auth{}, nil, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +287,8 @@ func TestUpdateRefusesTwoReposWithOneTarget(t *testing.T) {
 	}
 }
 
-// A renamed repo pushes to its new target; the old one is left as it was and reported.
+// A renamed repo: Rename touches neither target and names the old one, without userinfo, and
+// the next Update pushes to the new target.
 func TestRenamedRepoPushesToTheNewTargetAndReportsTheOld(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -294,30 +297,79 @@ func TestRenamedRepoPushesToTheNewTargetAndReportsTheOld(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := f.refs(t, oldTarget, "")
-	previous, err := d.Target(f.repo)
-	if err != nil {
-		t.Fatal(err)
+	renamed := f.repo
+	renamed.Name = "renamed"
+	newTarget := filepath.Join(f.root, "example.com", "me", "renamed.git")
+
+	left, err := d.Rename(t.Context(), f.repo, renamed)
+
+	if err != nil || left != "file://"+oldTarget {
+		t.Fatalf("Rename = %q, %v; want the old target file://%s", left, err, oldTarget)
 	}
-	f.repo.Name = "renamed"
+	if _, err := os.Stat(newTarget); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename made the new target: %v", err)
+	}
 	f.src.Commit("three")
 	f.sync(t)
-
-	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := d.Update(t.Context(), renamed, f.cache); err != nil {
 		t.Fatal(err)
 	}
-	note, err := d.LeftBehind(f.repo, previous)
-
-	newTarget := filepath.Join(f.root, "example.com", "me", "renamed.git")
 	if got, want := f.refs(t, newTarget, ""), f.wantRefs(t); !maps.Equal(got, want) {
 		t.Errorf("new target refs = %v, want %v", got, want)
 	}
 	if got := f.refs(t, oldTarget, ""); !maps.Equal(got, before) {
 		t.Errorf("old target refs = %v, want them left at %v", got, before)
 	}
-	if err != nil || !strings.Contains(note, previous) || !strings.Contains(note, "renamed.git") {
-		t.Errorf("LeftBehind = %q, %v; want a note naming %s and the new target", note, err, previous)
+}
+
+func TestRenameWithTheSameTargetLeavesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	tmpl, err := git.ParseRemoteTemplate("ssh://me:secret@nas/backups/{owner}/{name}.git")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if same, err := d.LeftBehind(f.repo, "file://"+newTarget); err != nil || same != "" {
-		t.Errorf("LeftBehind with an unchanged target = %q, %v; want no note", same, err)
+	d := gitdest.New("nas", tmpl, false, core.Auth{}, nil, f.r, f.clk)
+	moved := f.repo
+	moved.Host = "other.example" // the template has no {host}, so the target stays
+
+	left, err := d.Rename(t.Context(), f.repo, moved)
+
+	if left != "" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename = %q, %v; want no note and fs.ErrNotExist", left, err)
+	}
+}
+
+// An old name the template can't take never had a target, so there is nothing to leave.
+func TestRenameFromANameWithNoTarget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	d, _ := f.dest(t, false)
+	from := f.repo
+	from.Name = "-bad"
+
+	left, err := d.Rename(t.Context(), from, f.repo)
+
+	if left != "" || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Rename = %q, %v; want no note and fs.ErrNotExist", left, err)
+	}
+}
+
+// The old target's password never reaches the run summary.
+func TestRenameLeavesNoUserinfoInTheNote(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	tmpl, err := git.ParseRemoteTemplate("https://me:secret@git.example/{owner}/{name}.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := gitdest.New("nas", tmpl, false, core.Auth{}, nil, f.r, f.clk)
+	renamed := f.repo
+	renamed.Name = "renamed"
+
+	left, err := d.Rename(t.Context(), f.repo, renamed)
+
+	if err != nil || left != "https://git.example/me/proj.git" {
+		t.Errorf("Rename = %q, %v; want https://git.example/me/proj.git", left, err)
 	}
 }

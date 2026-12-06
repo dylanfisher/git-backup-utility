@@ -128,12 +128,12 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       write (if GitHub doesn't expose that reliably for fine-grained tokens, amend 0003 with what
       can be detected); a warning when the token expires within 14 days, from the expiry header
       GitHub sends; and a 401 reported as "token rejected or expired", naming the credential.
-- [ ] **2c Authenticated git** (after 2a). Pass the token to git through a credential helper and
+- [x] `24f8715` **2c Authenticated git** (after 2a). Pass the token to git through a credential helper and
       the child's environment, with the helper list reset first. Records: 0007. Verify: after a
       fetch through a local smart-HTTP test server that requires auth, the token is in no
       `.git/config`, URL or argument list, and a helper named in a stand-in global config is
       never called.
-- [ ] **2d Renames and deletions** (after 2b). State file under `$XDG_STATE_HOME/gbu/`: repo ID to
+- [x] `bc19213` **2d Renames and deletions** (after 2b). State file under `$XDG_STATE_HOME/gbu/`: repo ID to
       cache path and to the path each destination last used, last result per repo and per
       destination, gone-upstream flags. A renamed repo's cache moves, and so does its folder in
       a `local` destination; a vanished repo is kept and flagged. A source that fails to list
@@ -145,11 +145,11 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       clones with the fine-grained token; if it can't, amend 0003's token advice.
 
 **Gate:** `./scripts/check`.
-**Result:** —
+**Result:** built and merged (2a `45dd611`, 2b `5fb224c`, 2c `24f8715`, 2d `bc19213`); the owner's real run is still to do.
 
 ## Phase 3 — Run unattended
 
-- [ ] **3a ∥ `gbu status`.** Reads the state file: the last run's time and outcome, failing repos
+- [x] `8aa6b62` **3a ∥ `gbu status`.** Reads the state file: the last run's time and outcome, failing repos
       with their errors, repos gone upstream. It flags a last successful run older than twice the
       schedule's interval and exits non-zero for it, so a schedule that stopped firing is visible.
       Verify: golden-output tests from fixture state, with the injected clock for the stale case.
@@ -159,7 +159,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       timer) and `schedule/cron`. The adapter is picked by OS, and the config can override it.
       Records: 0002, 0006. Verify: the files written into a temp home match golden files, and
       `launchctl`, `systemctl` and `crontab` go through a fake command runner (AGENTS.md).
-- [ ] **3c ∥ Keychain.** `gbu auth set <name> --from-command "<cmd>"`, `gbu auth remove`, and the
+- [x] `a20bbdb` **3c ∥ Keychain.** `gbu auth set <name> --from-command "<cmd>"`, `gbu auth remove`, and the
       `keychain` source. Adapters `secret/keychain` (runs `/usr/bin/security`),
       `secret/secrettool`, and `secret/file` (a `0600` file). The secret goes to the store on the
       child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
@@ -316,3 +316,16 @@ One line per entry, dated, newest last.
   overlapped (20 runs failed reliably before, 1000 passed after). Product code was not at fault.
 - 2026-12-05: 4a merged after review (PASS); fixed from it: archive refspecs now go in batches of
   500 so a rebuilt cache can't overflow the argument limit, and `http://` targets are refused.
+- 2026-12-05: 2c merged after security review (PASS); fixed from it: a host holding `=` or `*`
+  could inject a credential helper, plain http now carries a token only to loopback, and errors
+  drop userinfo. 2c also gave the `git` destination an optional `credential` for https pushes.
+- 2026-12-05: 3c merged after security review (PASS); fixed from it: `auth remove` left a stale
+  copy in a store read later, a long name could split `security -i`'s line, the file store accepted
+  a folder or file others could swap, and keychain secrets that wouldn't read back are refused.
+  Without a session bus, Linux now stores and reads files only.
+- 2026-12-05: 2d merged after review (PASS); fixed from it: a new repo blocked at a destination
+  wrote a state the next run discarded, a stray `}` passed the strict read, the state is now saved
+  after each move so a crashed chain self-heals, and "gone upstream" became "no longer listed".
+  The git destination's rename moved to `core.Renamer`; 4a's `Target`/`LeftBehind` are gone.
+- 2026-12-05: 3a merged after the orchestrator's read of the diff. Status exits 1 with no recorded
+  run, a failed or canceled last run, or a success older than twice the schedule's interval.

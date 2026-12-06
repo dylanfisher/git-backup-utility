@@ -210,7 +210,7 @@ func TestUpdatePushesToAScpStyleTarget(t *testing.T) {
 	target := filepath.Join(f.root, "me", "my repo.git")
 	f.newTarget(t, target)
 
-	if err := gitdest.New("nas", tmpl, false, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := gitdest.New("nas", tmpl, false, core.Auth{}, nil, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 

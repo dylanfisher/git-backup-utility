@@ -15,8 +15,9 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 ## Decision
 
 **Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]`,
-`gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)) and
-`gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+`gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)),
+`gbu auth set <name> --from-command "<command>"` and `gbu auth remove <name>`
+([0003](0003-credential-sources.md)), `gbu status [--config <path>]`, and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
 
@@ -37,6 +38,17 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
   the file. The home folder is looked up only by the commands that need a path: with `HOME`
   unset, `version` and the usage still work, and `run` works when `--config` and the `XDG_*`
   variables name every folder.
+- `status` loads the config, for the schedule, and reads the run state
+  ([0006](0006-config-and-state.md)) without taking the run lock. It prints the last run's
+  outcome and times, the last successful run and how long ago it finished, each source that
+  failed to list, each repo the run refused, each failed fetch and destination update with when
+  it failed (a result stays until the step runs again), and each repo its sources no longer
+  list, all named by folder. Its last line starts with `status ok:` or `status failed:` and the
+  reasons. It exits 1 when the last run failed or was canceled, when the last successful run
+  finished more than twice the schedule's interval ago (an hour, a day or a week), so a
+  schedule that stopped firing shows, and when no run is recorded: no state file, which also
+  says to run `gbu run` or `gbu schedule install`, or one a run would discard. A state file it
+  can't read is an error on stderr, exit 1.
 - `version` prints the version set at build time with `-ldflags "-X main.version=…"`.
 
 **Exit codes.**
@@ -44,7 +56,7 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
 | Code | Meaning |
 |---|---|
 | 0 | Everything the command was asked to do was done. |
-| 1 | Failed: a source, repo or destination failed, the run was canceled, the config has errors, git is missing or too old, or a folder couldn't be created. |
+| 1 | Failed: a source, repo or destination failed, the run was canceled, the config has errors, git is missing or too old, or a folder couldn't be created. For `status`: the last run failed, the last success is stale, or no run is recorded. |
 | 2 | Usage: an unknown command or flag, or an extra argument. |
 | 3 | Another gbu run holds the lock; this one backed up nothing. |
 
@@ -104,6 +116,16 @@ backend.
   ([0004](0004-run-and-mirror-cache.md)).
 - **The summary on stderr with the log** — rejected: stdout carries the result, so
   `gbu run > last-run.txt` keeps only the summary.
+- **`status` exits 0 with no run recorded** — rejected: a schedule that never fired leaves no
+  state file, and that is the case `status` exists to show. A fresh install fails `status`
+  until its first run, which is true: nothing is backed up yet.
+- **A code of its own for a stale last success** — rejected: like a failed run, it needs a
+  person to look, and the last line says which it is.
+- **Once the schedule's interval as the stale limit** — rejected: a scheduled run that starts a
+  little late, or a Mac asleep at the hour, would flag a schedule that works. Twice allows one
+  missed run.
+- **`status` without the config** — rejected: the interval comes from `schedule`. A config with
+  errors stops `status` as it stops `run`.
 - **JSON output** — deferred: nothing reads it yet; a `--json` flag can come with a consumer.
 - **A config key for git's deadline** — deferred: one more key to document for a value nobody
   has asked to change.
@@ -129,3 +151,14 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3b. A fourth command, `gbu schedule install | remove | status`, whose
   `status` exits 1 when the entry is missing, out of date or not active
   ([0012](0012-schedules.md)).
+- 2026-12-05: step 3c. A fifth command, `gbu auth set | remove`, which stores a credential in
+  the OS credential store or removes it ([0003](0003-credential-sources.md)). The name comes
+  right after the action, before the flags. A missing action or name, a name a store can't
+  hold, `set` without `--from-command`, or `--from-command` with `remove` is a usage error
+  (exit 2); a failing command or store, or removing a name nothing is stored under, exits 1.
+  `set` prints where it stored the credential on stdout, never the secret. `set` replaces every
+  other copy and `remove` deletes every copy, on Linux in both the files and the Secret
+  Service; a copy that can't be removed fails the command after the rest are tried.
+- 2026-12-05: step 3a. A sixth command, `gbu status`, which reports the run state and exits 1
+  for a failed or canceled last run, a last success older than twice the schedule's interval,
+  or no recorded run. The exit 1 row of the table covers these.

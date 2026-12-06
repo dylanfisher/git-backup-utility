@@ -16,7 +16,7 @@ func TestBuildMakesS3Destinations(t *testing.T) {
 		{Name: "named", Settings: config.S3Destination{Bucket: "b", Region: "r", AccessKeyID: "id", SecretAccessKey: "secret"}},
 		{Name: "chain", Settings: config.S3Destination{Bucket: "b", Region: "r", DefaultChain: true}},
 	}}
-	_, dests := build(cfg, nil, core.NewCredentials(nil), nil)
+	_, dests := githubCom.build(cfg, nil, core.NewCredentials(nil), nil)
 	if len(dests) != 2 {
 		t.Fatalf("built %d destinations, want 2", len(dests))
 	}

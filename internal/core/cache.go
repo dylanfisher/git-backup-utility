@@ -40,6 +40,8 @@ var cacheInit = git.InitOptions{
 type cache struct {
 	git   *git.Runner
 	clock clock.Clock
+	// creds resolves the credential a repo's Auth names. Nil when the run has none.
+	creds *Credentials
 	// reuseArchives makes apply skip archiving an old object that an archive ref of the same
 	// ref already holds. MirrorRefs sets it: a destination receives the cache's archive refs
 	// first, and archiving the same commits again would double them. The cache leaves it off,
@@ -63,7 +65,11 @@ type applied struct {
 // points at, or empty when there is none to point at. After an error, the applied it returns still holds
 // whatever a ref transaction changed before the failure.
 func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, applied, error) {
-	repo, err := c.stage(ctx, repo, gitDir)
+	c, err := c.withAuth(ctx, repo)
+	if err != nil {
+		return repo, applied{}, err
+	}
+	repo, err = c.stage(ctx, repo, gitDir)
 	if err != nil {
 		return repo, applied{}, err
 	}
@@ -84,6 +90,22 @@ func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, app
 		return repo, a, err
 	}
 	return repo, a, nil
+}
+
+// withAuth returns c when repo names no credential, and otherwise a copy of c whose git sends
+// the credential's value to the clone URL's scheme and host, and nowhere else (record 0007).
+// The value is resolved here, at fetch time, so it never sits in a Repo.
+func (c *cache) withAuth(ctx context.Context, repo Repo) (*cache, error) {
+	if repo.Auth == (Auth{}) {
+		return c, nil
+	}
+	g, err := c.creds.Git(ctx, c.git, repo.Auth, repo.CloneURL)
+	if err != nil {
+		return nil, err
+	}
+	authed := *c
+	authed.git = g
+	return &authed, nil
 }
 
 // stage reads the remote's default branch when repo doesn't name one or is optional, creates

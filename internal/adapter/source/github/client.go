@@ -41,6 +41,9 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 // schemeHTTPS is the scheme a request must keep once it uses it.
 const schemeHTTPS = "https"
 
+// schemeHTTP is plain http, which only a test's API and git host use.
+const schemeHTTP = "http"
+
 // maxRedirects is the most redirects one request follows, as Go's default client allows.
 const maxRedirects = 10
 

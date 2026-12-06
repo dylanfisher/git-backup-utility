@@ -140,6 +140,9 @@ func (s3Prefix) decode(d *decoder, path string, n *node) (any, bool) {
 	return p, true
 }
 
+// schemeHTTPS is the scheme of a URL over TLS, in the keys that take a URL.
+const schemeHTTPS = "https"
+
 // endpointURL is an http:// or https:// URL with a host and nothing after its path. Plain http
 // is allowed for a store on the local network, such as MinIO: requests are signed, so the
 // secret key never crosses the wire.
@@ -154,7 +157,7 @@ func (endpointURL) decode(d *decoder, path string, n *node) (any, bool) {
 	}
 	u, err := url.Parse(s.(string))
 	switch {
-	case err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "":
+	case err != nil || u.Scheme != "http" && u.Scheme != schemeHTTPS || u.Host == "":
 		d.at(n.off, path, "want an http:// or https:// URL, as in https://s3.example.com")
 	case u.User != nil:
 		d.at(n.off, path, "has a user name; credentials go in access_key_id and secret_access_key")

@@ -99,8 +99,14 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     the host's choice; with no state, as on a new machine, it uses the target's `HEAD` when
     that names a branch the target has, and otherwise checks nothing out and names the
     branches.
-  - `https` targets need a credential, which comes with plan step 2c's credential helper:
-    without it a push that needs one fails with git's "terminal prompts disabled".
+  - An `https` target that needs a login takes a `credential` key, the name of one of the
+    config's credentials, and a `username` key, default `x-access-token` (GitHub accepts any
+    username with a token; Gitea wants the account's name). Every git call for the target,
+    reading its refs and each push, sends it through record 0007's helper, scoped to the URL's
+    scheme and host; it is resolved when the destination updates, like a source's token.
+    Config refuses `credential` on an `ssh`, scp-style or `file` URL, where ssh keys or the
+    file system decide access. Without it, a push that needs a login fails with git's
+    "terminal prompts disabled", since the user's own credential helper isn't consulted.
 - **`s3`** — any S3-compatible store (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2). It holds
   the cache's bare-repo files as objects. Pack files never change once written, so each run
   uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
@@ -121,8 +127,22 @@ repo's update rather than being overwritten. Deleting them is the job of a reten
 name. `local` moves the folder. `s3` copies the objects to the new prefix server-side, refs last,
 and removes the old prefix only when the new one is complete. `git` pushes to the new URL and
 leaves the old target alone, because gbu can't rename or delete a repo on another host; the run
-summary names it. The `git` destination's `Target` gives the URL to keep in the run state, and
-`LeftBehind` the summary's note when that URL changed.
+summary names it.
+
+The state records where each destination last kept each repo ([0006](0006-config-and-state.md)).
+When that differs from where the repo belongs now, the run calls the destination's
+`core.Renamer.Rename(from, to)` before its update, after moving the cache
+([0004](0004-run-and-mirror-cache.md)). Rename returns what it left in place, if anything, for
+the summary: `git` returns the old target's URL without its userinfo and touches neither
+target. No old copy of its own is `fs.ErrNotExist`, and the update then makes or reuses one:
+for `git` that is an old name the template can't take (it never had a target), or a template
+that gives both names one target, such as one without `{host}` after a host change. A new
+place that is taken is `fs.ErrExist`: the repo fails at that destination with nothing changed,
+its update doesn't run, the state keeps the old place, and the next run tries again; any other
+error does the same. An
+error must leave one whole copy at one place or the other. A destination that isn't a `Renamer`
+keeps its old copy, and the summary names it. `local` creates the folders above the new place
+below the root, never the root, and leaves the folders the old copy emptied.
 
 A destination failing affects only that destination; the others still run.
 
@@ -167,5 +187,10 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   restore checks out, `https` waiting on 2c, and the rename hooks.
 - 2026-12-05: step 4a review. `http://` targets are refused; the archive refspecs go in
   batches; a nested group's owner is refused for the `git` kind.
+- 2026-12-05: step 2c. An `https` `git` target takes `credential` and `username`, sent
+  through 0007's helper for its ref listing and pushes.
+- 2026-12-05: step 2d. How a run asks a destination to follow a rename (`core.Renamer`), what
+  its errors mean, and what happens at a destination without it. The `git` destination
+  implements it, replacing 4a's `Target` and `LeftBehind`, which nothing called.
 - 2026-12-05: step 4b. The `s3` kind's object layout, update order, archive refs, multipart
   uploads and how a stopped rename recovers are in [0017](0017-s3-object-layout.md).

@@ -16,14 +16,15 @@ const (
 )
 
 const (
-	schemeSSH  = "ssh"
-	schemeFile = "file"
+	schemeSSH   = "ssh"
+	schemeFile  = "file"
+	schemeHTTPS = "https"
 )
 
 // templateSchemes are the URL schemes a RemoteTemplate may use. git:// is left out: it has no
 // authentication, so a push over it is either refused or open to anyone. So is http://, which
 // would send the push, and the credential it needs, in cleartext.
-var templateSchemes = []string{schemeSSH, "https", schemeFile}
+var templateSchemes = []string{schemeSSH, schemeHTTPS, schemeFile}
 
 // RemoteTemplate is a remote URL with placeholders for a repo's host, owner and name, such as
 // ssh://nas/backups/{owner}/{name}.git. Placeholders may appear only in the path, so a value
