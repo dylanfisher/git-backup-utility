@@ -2,7 +2,8 @@
 
 - **Date:** 2026-12-05
 - **Status:** accepted; amended by [0017](0017-s3-object-layout.md) (the `s3` layout, update
-  order and rename) and [0018](0018-git-lfs.md) (each kind carries LFS objects)
+  order and rename), [0018](0018-git-lfs.md) (each kind carries LFS objects) and
+  [0020](0020-restore.md) (where restore from `git` finds the default branch)
 
 ## Context
 
@@ -103,11 +104,11 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     on every update, so `HEAD` follows the source and an interrupted first init is repaired.
     How it runs is in [0007](0007-running-git.md). Without `init`, `HEAD` is whatever the
     host or the person who created the target set.
-  - Restore from a `git` destination (plan step 4c) checks out the default branch that gbu's
-    state recorded for the repo when it has one, since the target's `HEAD` may be stale or
-    the host's choice; with no state, as on a new machine, it uses the target's `HEAD` when
-    that names a branch the target has, and otherwise checks nothing out and names the
-    branches.
+  - Restore from a `git` destination ([0020](0020-restore.md)) checks out the default
+    branch the last run recorded for the repo, the cache's `HEAD`, when the target has it,
+    since the target's `HEAD` may be stale or the host's choice; with no cache, as on a new
+    machine, it uses the target's `HEAD` when that names a branch the target has, and
+    otherwise checks nothing out and names the branches.
   - An `https` target that needs a login takes a `credential` key, the name of one of the
     config's credentials, and a `username` key, default `x-access-token` (GitHub accepts any
     username with a token; Gitea wants the account's name). Every git call for the target,
@@ -212,6 +213,9 @@ replaces pack files, which the next `s3` update uploads and then deletes the old
   uploads and how a stopped rename recovers are in [0017](0017-s3-object-layout.md).
 - 2026-12-05: step 5c. `local` and `git` carry the cache's LFS objects, after the refs
   ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.
+- 2026-12-05: step 4c. Restore from a `git` destination reads the default branch from the
+  cache's `HEAD`, which the run keeps, rather than from the state, which doesn't record it
+  ([0020](0020-restore.md)).
 - 2026-12-05: step 5b. `local` copies also turn off `maintenance.auto`, and the run repacks
   them on the cache's interval (`core.Repacker`).
 - 2026-12-05: step 5b. `s3` deletes the packs a repack of the cache replaced, after the refs

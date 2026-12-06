@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,8 +17,10 @@ import (
 // run, and per repo where its cache folder and each destination's copy are, its last results,
 // and whether its sources still list it. Run reads and writes it under the run lock. A file that
 // doesn't decode into this shape is discarded with a warning; that loses the rename mapping,
-// never a backup.
+// never a backup. A file from a newer gbu is refused instead (record 0022).
 type State struct {
+	// Version is the shape's version, StateVersion when this gbu writes it.
+	Version int `json:"version"`
 	// LastRun is the last run that wasn't a dry run; nil before the first.
 	LastRun *RunRecord `json:"last_run,omitempty"`
 	// LastSuccess is when the last run that didn't fail finished; zero when none has.
@@ -132,42 +135,85 @@ func (r Repo) Key() (string, error) {
 	return "path:" + rel, nil
 }
 
+// StateVersion is the version of State's shape that this gbu reads and writes. From 1.0.0,
+// every change to the shape adds one, and ReadState migrates each older version forward
+// (record 0022).
+const StateVersion = 1
+
 // ErrStateMismatch marks a state file that was read but can't be used: it doesn't decode into
 // State, or holds a place that makes no valid path. A run discards such a file.
 var ErrStateMismatch = errors.New("the run state doesn't match this gbu")
 
+// ErrStateNewer marks a state file written by a gbu with a later StateVersion. A run refuses
+// it and changes nothing: this gbu can't tell what the newer one recorded.
+var ErrStateNewer = errors.New("the run state was written by a newer gbu")
+
 // ReadState reads the state file at path and checks it. A missing file is an error wrapping
-// fs.ErrNotExist, and a file that can't be used one wrapping ErrStateMismatch; any other error
-// is the read's.
+// fs.ErrNotExist, a file from a newer gbu one wrapping ErrStateNewer, and a file that can't be
+// used one wrapping ErrStateMismatch; any other error is the read's.
 func ReadState(path string) (*State, error) {
-	var st State
-	err := file.ReadJSON(path, &st)
-	if err != nil {
-		if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
-			return nil, err
-		}
-	} else if err = st.check(); err != nil {
-		err = fmt.Errorf("%s: %w", path, err)
+	var raw json.RawMessage
+	err := file.ReadJSON(path, &raw)
+	if pe := (*fs.PathError)(nil); errors.As(err, &pe) {
+		return nil, err
 	}
-	if err != nil {
+	var st *State
+	if err == nil {
+		st, err = decodeState(path, raw)
+	}
+	if err != nil && !errors.Is(err, ErrStateNewer) {
 		return nil, fmt.Errorf("%w: %w", ErrStateMismatch, err)
+	}
+	return st, err
+}
+
+// decodeState decodes the JSON of the state file at path by the version it names, and checks
+// it. A file with no version was written before the field existed, in the version 1 shape.
+func decodeState(path string, raw json.RawMessage) (*State, error) {
+	var head struct {
+		Version *int `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	version := 1
+	if head.Version != nil {
+		version = *head.Version
+	}
+	switch {
+	case version > StateVersion:
+		return nil, fmt.Errorf("%w: %s has state version %d, and this gbu reads up to %d; "+
+			"run a gbu at least as new as the one that wrote it", ErrStateNewer, path, version, StateVersion)
+	case version < 1:
+		return nil, fmt.Errorf("%s: state version %d doesn't exist", path, version)
+	}
+	var st State
+	if err := file.DecodeJSON(raw, &st); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	st.Version = StateVersion
+	if err := st.check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &st, nil
 }
 
+// emptyState is the state before the first run.
+func emptyState() *State { return &State{Version: StateVersion, Repos: map[string]*RepoState{}} }
+
 // loadState reads the state file at path. A missing file is an empty state. A file that
-// doesn't match (ErrStateMismatch) is discarded with a warning on log and read as empty: the
-// state has one shape (AGENTS.md, pre-release), and losing it costs only the rename mapping and
-// the unlisted flags. Any other read error is returned, since writing over a file gbu couldn't
-// read could hide why.
+// doesn't match (ErrStateMismatch) is discarded with a warning on log and read as empty:
+// losing it costs only the rename mapping and the unlisted flags, never a backup. Any other
+// error, a file from a newer gbu (ErrStateNewer) included, is returned, since writing over a
+// file this gbu couldn't read could hide why.
 func loadState(path string, log *slog.Logger) (*State, error) {
 	st, err := ReadState(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return &State{Repos: map[string]*RepoState{}}, nil
+		return emptyState(), nil
 	case errors.Is(err, ErrStateMismatch):
 		log.Warn("run state doesn't match this gbu; discarded, backups are kept", "path", path, "err", err)
-		return &State{Repos: map[string]*RepoState{}}, nil
+		return emptyState(), nil
 	case err != nil:
 		return nil, fmt.Errorf("read the run state: %w", err)
 	}

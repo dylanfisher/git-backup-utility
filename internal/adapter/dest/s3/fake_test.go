@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -414,9 +415,12 @@ func etag(b []byte) string {
 }
 
 // send writes b as the response body. The answer to a HEAD request has none, so its body is
-// dropped.
+// dropped. A client that hangs up partway, as a restore does on a body larger than listed, is
+// not the fake's error.
 func (f *fakeS3) send(w http.ResponseWriter, b []byte) {
-	if _, err := w.Write(b); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
+	_, err := w.Write(b)
+	hungUp := errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
+	if err != nil && !hungUp && !errors.Is(err, http.ErrBodyNotAllowed) {
 		f.t.Errorf("fake s3: writing a response: %v", err)
 	}
 }

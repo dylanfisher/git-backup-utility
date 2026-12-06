@@ -35,9 +35,12 @@ var stagingRefspecs = []string{
 var cacheInit = git.InitOptions{
 	RefFormat: "files",
 	Config: []git.Setting{
-		{Key: "gc.auto", Value: "0"}, {Key: "maintenance.auto", Value: "false"}, {Key: "fetch.unpackLimit", Value: "1"},
+		{Key: "gc.auto", Value: "0"}, {Key: "maintenance.auto", Value: configFalse}, {Key: "fetch.unpackLimit", Value: "1"},
 	},
 }
+
+// configFalse is a boolean git config value of false.
+const configFalse = "false"
 
 // cache fills the mirror cache: one bare repo per backed-up repo (record 0004). It is
 // safe for concurrent use on different repos; the run never gives it the same repo twice at

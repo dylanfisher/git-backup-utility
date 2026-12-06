@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,9 +36,10 @@ func newStatusTest(t *testing.T, extra string) *statusTest {
 	return st
 }
 
-// writeState writes s as the state file.
+// writeState writes s as the state file, at this gbu's state version.
 func (st *statusTest) writeState(t *testing.T, s core.State) {
 	t.Helper()
+	s.Version = core.StateVersion
 	if err := file.WriteJSON(st.state, s); err != nil {
 		t.Fatal(err)
 	}
@@ -232,14 +234,36 @@ func TestStatusStateMismatch(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(st.state), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(st.state, []byte(`{"version": 2}`), 0o600); err != nil {
+	if err := os.WriteFile(st.state, []byte(`{"version": 1, "extra": 2}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	code, stdout, _ := st.run(t, statusNow)
 
-	want := "status failed: the run state doesn't match this gbu: " + st.state + `: json: unknown field "version"; ` +
+	want := "status failed: the run state doesn't match this gbu: " + st.state + `: json: unknown field "extra"; ` +
 		"the next run starts over and keeps the backups\n"
+	if code != ExitFailed || stdout != want {
+		t.Errorf("status = %d\nstdout:\n%s\nwant:\n%s", code, stdout, want)
+	}
+}
+
+// A state file from a newer gbu isn't one the next run starts over from: the run refuses it.
+func TestStatusStateFromANewerGbu(t *testing.T) {
+	t.Parallel()
+	st := newStatusTest(t, "")
+	if err := os.MkdirAll(filepath.Dir(st.state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"version": %d, "repos": {}}`, core.StateVersion+1)
+	if err := os.WriteFile(st.state, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, _ := st.run(t, statusNow)
+
+	want := fmt.Sprintf("status failed: the run state was written by a newer gbu: %s has state version %d, "+
+		"and this gbu reads up to %d; run a gbu at least as new as the one that wrote it\n",
+		st.state, core.StateVersion+1, core.StateVersion)
 	if code != ExitFailed || stdout != want {
 		t.Errorf("status = %d\nstdout:\n%s\nwant:\n%s", code, stdout, want)
 	}

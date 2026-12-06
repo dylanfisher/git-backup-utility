@@ -326,3 +326,19 @@ func TestLoadNamesTheFileInErrors(t *testing.T) {
 		t.Errorf("Load error = %v, want it to start with %s:1:1", err, path)
 	}
 }
+
+// A config written for an earlier release keeps loading: within a major version a key is never
+// removed, renamed or narrowed (record 0022). Each file in testdata is named for the release it
+// was written for and sets every key and kind that release had.
+func TestConfigFromAnEarlierReleaseLoads(t *testing.T) {
+	t.Parallel()
+	paths, err := filepath.Glob(filepath.Join("testdata", "*.json"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no configs from earlier releases in testdata: %v", err)
+	}
+	for _, path := range paths {
+		if _, err := Load(path, Env{Home: testHome}); err != nil {
+			t.Errorf("Load(%s): %v", path, err)
+		}
+	}
+}

@@ -1,7 +1,7 @@
 # 0009. The CLI: three commands, four exit codes, the summary on stdout and the log on stderr
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0020](0020-restore.md) (`gbu restore`)
 
 ## Context
 
@@ -18,7 +18,8 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 `gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)),
 `gbu auth set <name> --from-command "<command>"` and `gbu auth remove <name>`
 ([0003](0003-credential-sources.md)), `gbu status [--config <path>]`,
-`gbu verify [--config <path>]` ([0021](0021-verify.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+`gbu restore <repo> (--to <path> | --before <date>) [--from <destination>] [--config <path>]`
+([0020](0020-restore.md)), `gbu verify [--config <path>]` ([0021](0021-verify.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
 
@@ -171,3 +172,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 5a. A seventh command, `gbu verify`, which takes the run lock, checks the
   cache and every destination's copy of each repo the state records, and exits 1 when a copy
   fails or no run is recorded, 3 when a run holds the lock ([0021](0021-verify.md)).
+- 2026-12-05: step 4c. An eighth command, `gbu restore`, which makes a checked-out repo from
+  one destination or lists a repo's archive refs before a date, and exits 1 when the restore
+  is refused, fails or lacks LFS objects ([0020](0020-restore.md)).

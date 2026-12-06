@@ -1,7 +1,8 @@
 # 0006. Config is commented JSON under ~/.config/gbu, with every key declared once
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by `0022-stored-shapes.md` (the state's `version`, and a state
+  file from a newer gbu)
 
 ## Context
 
@@ -103,6 +104,8 @@ not TOML or YAML.
     no valid path) is discarded with a warning and the run goes on as on a first run: it costs
     the rename mapping and the unlisted marks, never a backup. A file that can't be read at all
     stops the run, since writing over it could hide why. Failing to write it fails the run.
+  - It starts with a `version`. A file from a newer gbu stops the run and is left as it is;
+    one from an older gbu is migrated forward ([0022](0022-stored-shapes.md)).
 
 ## Alternatives considered
 
@@ -140,5 +143,7 @@ Adding a key means one entry in the table; the parser, the default file and the 
   that doesn't match or can't be read. Review: written after each rename move too, and
   `unlisted_since` instead of a gone-upstream mark.
 - 2026-12-05: step 3d. The `on_success` and `on_failure` keys ([0019](0019-run-hooks.md)).
+- 2026-12-05: step 6c. The state's `version`, and what a newer or an older one does
+  ([0022](0022-stored-shapes.md)).
 - 2026-12-05: step 5b. The state records when each cache repo and each `local` copy was last
   repacked, and the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).

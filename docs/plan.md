@@ -200,7 +200,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       fake on `httptest`; an upload interrupted between packs and refs leaves the previous
       snapshot intact; a rename interrupted mid-copy leaves the old prefix whole; the configured
       endpoint and path style reach the fake.
-- [ ] **4c Restore** (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
+- [x] **4c Restore** `07fabb1` (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
       each kind, plus `--before <date>` to list archived refs. Verify: a round trip per
       destination kind; the restored repo passes `git fsck`, matches the source's refs and
       archive refs, and has the source's default branch checked out.
@@ -244,7 +244,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token, a
       dead-man's-switch ping, and installing the unsigned macOS binary past Gatekeeper.
       Verify: a check step fails when the generated reference is out of date.
-- [ ] **6c ∥ Stored shapes after 1.0.** The Pre-release boundary lets gbu discard state that
+- [x] **6c ∥ Stored shapes after 1.0.** `d036840` The Pre-release boundary lets gbu discard state that
       doesn't match; a released gbu can't. Decide and record how the config, the state file, the
       S3 layout and the `refs/gbu/` namespaces change after `1.0.0` (a version field in the
       state, at least), and build what that record needs. Records: a new one, numbered by the
@@ -349,3 +349,12 @@ One line per entry, dated, newest last.
   indexes' sorted ID tables (about 20 MB per million objects), caps `.idx` at 512 MiB and
   `packed-refs` at 64 MiB, reports one unreadable pack or index as a problem and goes on, and a
   cancel mid-repo is reported as canceled. Record 0021.
+- 2026-12-05: 6c merged after the orchestrator's read of the diff (record 0022): state.json has a
+  `version` (a file without one reads as 1), a newer one is refused without writing, the state's
+  shape is pinned in testdata, and config and state fixtures from 0.1.27 must keep loading. The
+  config stays unversioned and additive within a major; layouts and `refs/gbu/` names are frozen
+  within a major, and an older gbu deletes only names it writes.
+- 2026-12-05: 4c merged after review (PASS with fixes): `gbu restore` needs `--to`'s parent to
+  exist and a failed restore removes only what it wrote; s3 downloads stop at the listed size,
+  refs go in through one `update-ref --stdin` so git checks their names, and LFS objects are
+  hashed against their names. Record 0020.

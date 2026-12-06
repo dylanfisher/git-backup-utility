@@ -66,7 +66,8 @@ type Destination struct {
 	// partSize is the size of a multipart upload's parts; the partSize constant outside tests.
 	partSize int64
 	// indexLimit and refsLimit are the largest pack index and packed-refs Verify downloads;
-	// the constants of those names outside tests.
+	// refsLimit also caps the HEAD and packed-refs a restore reads. The constants of those
+	// names outside tests.
 	indexLimit, refsLimit int64
 
 	mu sync.Mutex
