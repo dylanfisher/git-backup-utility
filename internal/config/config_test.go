@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testHome = "/home/u"
@@ -48,8 +49,9 @@ func TestParseValidConfig(t *testing.T) {
 			{Name: "disk", Settings: LocalDestination{Path: "/home/u"}},
 			{Name: "nas", Settings: LocalDestination{Path: "/Volumes/nas/git"}},
 		},
-		Concurrency: 4,
-		Schedule:    Schedule{Every: Daily, Hour: 3},
+		Concurrency:    4,
+		RepackInterval: 7 * 24 * time.Hour,
+		Schedule:       Schedule{Every: Daily, Hour: 3},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)
@@ -68,6 +70,26 @@ func TestParseSetConcurrency(t *testing.T) {
 	}
 	if cfg.Concurrency != 9 {
 		t.Errorf("Concurrency = %d, want 9", cfg.Concurrency)
+	}
+}
+
+func TestParseRepackDays(t *testing.T) {
+	t.Parallel()
+	cfg, err := parse("c.json", []byte(validSrc(`  "repack_days": 30`)), testHome)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if want := 30 * 24 * time.Hour; cfg.RepackInterval != want {
+		t.Errorf("RepackInterval = %v, want %v", cfg.RepackInterval, want)
+	}
+	for src, want := range map[string]string{
+		`  "repack_days": 0`:   `4:18: repack_days: must be at least 1, got 0`,
+		`  "repack_days": 366`: `4:18: repack_days: must be at most 365, got 366`,
+	} {
+		_, err := parse("c.json", []byte(validSrc(src)), testHome)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("parse(%s) = %v, want %q", src, err, want)
+		}
 	}
 }
 

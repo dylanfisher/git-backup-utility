@@ -217,7 +217,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       that every object the refs need is present; for every kind, including `git`, compares the
       destination's refs with the cache's. Verify: corrupt a temp repo and an S3 fake, move a ref
       at a `git` target, and expect all three to be reported.
-- [ ] **5b ∥ Cache repack.** Repack on a configurable interval, with `git repack --geometric`
+- [x] **5b ∥ Cache repack.** `063b39c` Repack on a configurable interval, with `git repack --geometric`
       where the git version has it, so a repack rewrites the small packs and S3 doesn't take the
       whole repo again. S3 sync uploads the new pack,
       updates refs, then deletes the packs nothing references. Records: amends 0004 and 0005.
@@ -358,3 +358,9 @@ One line per entry, dated, newest last.
   exist and a failed restore removes only what it wrote; s3 downloads stop at the listed size,
   refs go in through one `update-ref --stdin` so git checks their names, and LFS objects are
   hashed against their names. Record 0020.
+- 2026-12-05: 5b merged after review (PASS with fixes; no data-loss path found): `git repack
+  --geometric=2 -d` every `repack_days` (default 7) on the cache and `local` copies, with
+  `maintenance.auto=false` since git 2.54 repacks after fetch despite `gc.auto=0`. s3 deletes a
+  pack or loose object, after refs and HEAD, only when the cache holds every object in it and only
+  names gbu writes; the pack goes before its `.idx`, and verify flags a leftover `.idx` until the
+  next update.

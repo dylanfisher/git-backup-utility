@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -46,15 +47,16 @@ func newRenameRun(t *testing.T) *renameRun {
 func (rr *renameRun) run(t *testing.T, repo core.Repo) core.Summary {
 	t.Helper()
 	s, err := core.Run(t.Context(), core.RunOptions{
-		Git:          rr.f.r,
-		CacheRoot:    filepath.Join(rr.dir, "mirrors"),
-		LockPath:     filepath.Join(rr.dir, "state", "run.lock"),
-		StatePath:    filepath.Join(rr.dir, "state", "state.json"),
-		Sources:      []core.Source{coretest.NewSource("src", repo)},
-		Destinations: []core.Destination{rr.dest},
-		Concurrency:  1,
-		Clock:        rr.f.clk,
-		Log:          slog.New(slog.DiscardHandler),
+		Git:            rr.f.r,
+		CacheRoot:      filepath.Join(rr.dir, "mirrors"),
+		LockPath:       filepath.Join(rr.dir, "state", "run.lock"),
+		StatePath:      filepath.Join(rr.dir, "state", "state.json"),
+		Sources:        []core.Source{coretest.NewSource("src", repo)},
+		Destinations:   []core.Destination{rr.dest},
+		Concurrency:    1,
+		RepackInterval: 24 * time.Hour,
+		Clock:          rr.f.clk,
+		Log:            slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)

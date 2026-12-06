@@ -65,15 +65,16 @@ func (f *fixture) options(sources ...core.Source) core.RunOptions {
 		sources = []core.Source{coretest.NewSource("src", f.repo())}
 	}
 	return core.RunOptions{
-		Git:          f.git,
-		CacheRoot:    f.root,
-		LockPath:     f.lock,
-		StatePath:    f.state,
-		Sources:      sources,
-		Destinations: []core.Destination{f.dst},
-		Concurrency:  4,
-		Clock:        f.clock,
-		Log:          slog.New(slog.DiscardHandler),
+		Git:            f.git,
+		CacheRoot:      f.root,
+		LockPath:       f.lock,
+		StatePath:      f.state,
+		Sources:        sources,
+		Destinations:   []core.Destination{f.dst},
+		Concurrency:    4,
+		RepackInterval: week,
+		Clock:          f.clock,
+		Log:            slog.New(slog.DiscardHandler),
 	}
 }
 

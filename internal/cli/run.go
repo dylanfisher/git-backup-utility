@@ -97,6 +97,7 @@ func backUp(ctx context.Context, o Options, cfg config.Config, dryRun bool, log 
 	opts.Credentials = creds
 	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git, creds, opts.Log)
 	opts.Concurrency = cfg.Concurrency
+	opts.RepackInterval = cfg.RepackInterval
 	if !opts.DryRun {
 		// The cache holds private repos' contents and the state folder will hold their names, so
 		// both are the user's alone. Folders that exist keep their mode: the user chose it.

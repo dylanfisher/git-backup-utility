@@ -22,9 +22,17 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     says how a `list` repo is named). gbu creates the folders below the root one level at a
     time, never the root, and runs `git init --bare` on every update: that leaves an existing
     repo's refs alone and repairs one whose first init was interrupted. Each repo uses the
-    `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`, so
-    git never repacks a copy on a slow share in the middle of a run, and
-    `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose objects.
+    `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`
+    and `maintenance.auto=false`, so git never repacks a copy on a slow share in the middle
+    of a run, and `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose
+    objects.
+  - So each update adds a pack, and nothing else would ever combine them: git's own gc and
+    maintenance are off. The run therefore repacks each copy after its update with the
+    cache's `git repack --geometric=2 -d`, on the cache's interval, tracked per destination
+    in the state (`core.Repacker`, [0004](0004-run-and-mirror-cache.md)). A geometric repack
+    rewrites mostly the small recent packs, so a share sees about one run's worth of writes.
+    A failed repack fails the repo at that destination and is tried again on the next run;
+    the copy stays whole, since git writes the new pack before deleting the old ones.
   - An update runs two fetches. The first adds the cache's new `refs/gbu/archive/*` refs,
     without `+` and without `--prune`. Archive refs are only ever added at a destination, so
     when the cache is lost and rebuilt (a new machine, a deleted data folder) and starts with
@@ -114,7 +122,9 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
   and written last with `HEAD`, so the move to the new snapshot is a single write and an
   interrupted upload leaves the previous run's refs pointing at objects that are all present. A
-  downloaded prefix is a bare repo.
+  downloaded prefix is a bare repo. After a repack of the cache, an update deletes the packs it
+  replaced, last, and only those whose objects the cache still holds
+  ([0017](0017-s3-object-layout.md)).
 
 **Which refs.** Every kind carries branches, tags and `refs/gbu/archive/*`, and never the staging
 namespace `refs/gbu/incoming/*` ([0004](0004-run-and-mirror-cache.md)). `local` and `git` name
@@ -170,7 +180,8 @@ A destination failing affects only that destination; the others still run.
 
 `local` and `git` need nothing beyond `git`. `s3` uses the AWS SDK for Go v2
 ([0008](0008-s3-via-aws-sdk-go-v2.md)). Repacking the cache
-replaces pack files, which a later S3 sync then has to re-upload and clean up (plan phase 5).
+replaces pack files, which the next `s3` update uploads and then deletes the old ones of
+([0017](0017-s3-object-layout.md)), so it needs `s3:DeleteObject`.
 
 ## Amendments
 
@@ -205,3 +216,7 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: step 4c. Restore from a `git` destination reads the default branch from the
   cache's `HEAD`, which the run keeps, rather than from the state, which doesn't record it
   ([0020](0020-restore.md)).
+- 2026-12-05: step 5b. `local` copies also turn off `maintenance.auto`, and the run repacks
+  them on the cache's interval (`core.Repacker`).
+- 2026-12-05: step 5b. `s3` deletes the packs a repack of the cache replaced, after the refs
+  ([0017](0017-s3-object-layout.md)).

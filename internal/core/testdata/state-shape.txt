@@ -9,6 +9,7 @@
 .last_run.started time.Time
 .last_success time.Time
 .repos{}.destinations{}.host string
+.repos{}.destinations{}.last_repack time.Time
 .repos{}.destinations{}.name string
 .repos{}.destinations{}.owner string
 .repos{}.destinations{}.result.at time.Time
@@ -16,6 +17,7 @@
 .repos{}.destinations{}.result.status core.Status
 .repos{}.host string
 .repos{}.id string
+.repos{}.last_repack time.Time
 .repos{}.name string
 .repos{}.owner string
 .repos{}.result.at time.Time

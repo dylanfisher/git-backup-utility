@@ -4,6 +4,7 @@ package s3
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -84,13 +85,15 @@ func (d *Destination) Name() string { return d.opts.Name }
 
 // Update brings repo's objects in the bucket up to date with the cache repo at cachePath. It
 // uploads the pack files and loose objects the bucket lacks, every index after the packs, then
-// one packed-refs object generated from the cache's refs, then the cache's HEAD, and last the
-// LFS objects the bucket lacks (putLFSObjects). A pack is
+// one packed-refs object generated from the cache's refs, then the cache's HEAD, then the
+// LFS objects the bucket lacks (putLFSObjects), and last it deletes the packs and loose
+// objects a repack of the cache replaced (prune). A pack is
 // sent again when the bucket's copy has another size, or when its name isn't its checksum,
 // and its index goes with it. A packed-refs object in the bucket that isn't exactly git's
 // format fails the update before anything is written. A run stopped
 // before packed-refs leaves the previous snapshot's refs, whose objects are all still there:
-// an update never deletes an object. The refs are the cache's, staging left out, plus the
+// an update deletes only files whose every object the cache, and so the bucket, still holds
+// elsewhere. The refs are the cache's, staging left out, plus the
 // archive refs the bucket holds and the cache lacks, as a rebuilt cache does, plus an archive
 // ref for each branch and tag of the bucket that the update moves or deletes without keeping
 // its old commit (record 0004). An archive ref the bucket holds at a different commit than the
@@ -167,7 +170,10 @@ func (d *Destination) update(ctx context.Context, prefix, cachePath string) erro
 		return err
 	}
 	// After the refs, so a failed LFS upload doesn't hold back the history.
-	return d.putLFSObjects(ctx, c, prefix, cachePath, have)
+	lfsErr := d.putLFSObjects(ctx, c, prefix, cachePath, have)
+	// Last, once the refs and HEAD name only objects the new files hold. It runs even after
+	// a failed LFS upload, which has nothing to do with packs.
+	return errors.Join(lfsErr, d.prune(ctx, c, prefix, cachePath, have, loose, packs))
 }
 
 // putHEAD writes the cache's HEAD as the repo's HEAD, unless the bucket's is the same.

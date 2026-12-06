@@ -124,7 +124,7 @@ func Restore(ctx context.Context, opts RestoreOptions) (Restored, error) {
 func fill(ctx context.Context, opts RestoreOptions, gitDir string) (string, error) {
 	// A bare repo with core.bare off is what git clone makes inside a work tree. The cache's
 	// ref format, so any git gbu supports can read it.
-	err := opts.Git.Init(ctx, gitDir, git.InitOptions{RefFormat: cacheInit.RefFormat, Config: []git.Setting{{Key: "core.bare", Value: "false"}}})
+	err := opts.Git.Init(ctx, gitDir, git.InitOptions{RefFormat: cacheInit.RefFormat, Config: []git.Setting{{Key: "core.bare", Value: configFalse}}})
 	if err != nil {
 		return "", err
 	}

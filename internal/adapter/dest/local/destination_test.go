@@ -227,7 +227,7 @@ func TestUpdateWritesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(root, f.mustPath(t))
-	for key, want := range map[string]string{"core.bare": "true", "gc.auto": "0", "fetch.unpackLimit": "1"} {
+	for key, want := range map[string]string{"core.bare": "true", "gc.auto": "0", "maintenance.auto": "false", "fetch.unpackLimit": "1"} {
 		out, err := f.r.Run(t.Context(), git.Cmd{GitDir: dest, Args: []string{"config", "--get", key}})
 		if err != nil {
 			t.Fatalf("%s: %v", key, err)

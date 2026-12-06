@@ -15,9 +15,12 @@ is the loss a backup exists to prevent. gbu also copies each repo to several des
 
 **The cache.** Each repo has a bare repository in the cache, under
 `$XDG_DATA_HOME/gbu/mirrors/<host>/<owner>/<name>.git` (default `~/.local/share/gbu/...`), with
-`gc.auto=0`, `fetch.unpackLimit=1` and the `files` ref format. The unpack limit makes every fetch
-land as one pack file, never as loose objects, so "the new pack files" is everything a fetch
-added ([0005](0005-destination-kinds.md) uploads exactly those to S3). `HEAD` points at the
+`gc.auto=0`, `maintenance.auto=false`, `fetch.unpackLimit=1` and the `files` ref format. The
+unpack limit makes every fetch land as one pack file, never as loose objects, so "the new pack
+files" is everything a fetch added ([0005](0005-destination-kinds.md) uploads exactly those to
+S3). The first two keep git from repacking on its own: newer gits (2.54 here) run `git
+maintenance run --auto` after a fetch, which repacks every few fetches whatever `gc.auto`
+says. `HEAD` points at the
 repo's default branch, so a clone of any copy checks that branch out. The source reports the
 default branch, or leaves it empty, and then the run reads it from the remote's `HEAD` during
 that repo's fetch, so listing needs no network and one unreachable repo can't fail a source.
@@ -26,6 +29,32 @@ didn't bring, the repo is still backed up, `HEAD` stays where it was, and destin
 there is no default branch, so they leave theirs alone too: a `HEAD` naming a missing branch
 would leave every clone with nothing checked out. GitHub's `refs/pull/*` is left out unless the
 config asks for it.
+
+**Repacking.** Each fetch adds a pack, so the run repacks each cache repo every `repack_days`
+days (default 7, from 1 to 365), right after its fetch and before its destinations, so they
+take the new pack in the same run.
+- The repack is `git repack --geometric=2 -d`: it combines packs until each is at least twice
+  the size of the next smaller one, and packs loose objects with them. It rewrites mostly what
+  arrived since the last repack, not the whole repo, and keeps the pack count near the
+  logarithm of the object count, so `s3` uploads one new small pack and deletes the ones it
+  replaced ([0017](0017-s3-object-layout.md)). Every git gbu supports has `--geometric`: it
+  arrived in 2.32, the minimum ([0007](0007-running-git.md)), so there is no fallback.
+- It never drops an object. A combined pack goes into the new one whole, unreachable objects
+  included, so `s3`'s rule of deleting a pack only once the cache holds every object in it
+  ([0017](0017-s3-object-layout.md)) always lets old packs go. The cost is that the cache
+  keeps the rare unreachable object forever; with every rewritten commit kept by an archive
+  ref, there is little of it.
+- The state records when each repo's cache was last repacked, as the start time of the run
+  that did it ([0006](0006-config-and-state.md)). A run is due when that is at least the
+  interval, less an hour, before its own start: the hour keeps a schedule that starts a few
+  minutes early from putting a weekly repack off to the eighth day. A repo with no record is
+  due, so a lost state means one extra repack, and a new repo's first is free, since one pack
+  has nothing to combine. A dry run doesn't repack.
+- A repack that fails fails the repo, and the state keeps the old time, so the next run tries
+  again. Its destinations are still updated: git writes the new pack before deleting any old
+  one, so the cache stays whole.
+- `local` copies are repacked the same way, on the same interval, tracked per destination
+  ([0005](0005-destination-kinds.md)).
 
 **Naming a `list` repo.** A `list` source has only a URL or a path, so gbu derives
 `<host>/<owner>/<name>` from it, the same way on every run:
@@ -258,3 +287,6 @@ stores each ref as a file.
   source's filters drop repos too.
 - 2026-12-05: step 5c. A repo that uses Git LFS has its LFS objects fetched into the cache;
   a failed LFS fetch fails the repo but still updates its destinations ([0018](0018-git-lfs.md)).
+- 2026-12-05: step 5b. The cache turns off `maintenance.auto` as well as `gc.auto`, since newer
+  gits repack after a fetch anyway, and the run repacks each cache repo and each `local` copy
+  with `git repack --geometric=2 -d` every `repack_days` days, keeping every object.

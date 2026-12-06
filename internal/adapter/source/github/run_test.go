@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/github"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -38,16 +39,17 @@ func TestRunSkipsAGitHubWikiWithNoRepository(t *testing.T) {
 	dir := t.TempDir()
 
 	sum, err := core.Run(t.Context(), core.RunOptions{
-		Git:          r,
-		CacheRoot:    filepath.Join(dir, "mirrors"),
-		LockPath:     filepath.Join(dir, "run.lock"),
-		StatePath:    filepath.Join(dir, "state.json"),
-		Sources:      []core.Source{github.New(s.opts)},
-		Destinations: []core.Destination{dst},
-		Credentials:  core.NewCredentials(map[string]core.CredentialSource{s.opts.Credential: coretest.NewCredential(token)}),
-		Concurrency:  2,
-		Clock:        s.clock,
-		Log:          slog.New(slog.DiscardHandler),
+		Git:            r,
+		CacheRoot:      filepath.Join(dir, "mirrors"),
+		LockPath:       filepath.Join(dir, "run.lock"),
+		StatePath:      filepath.Join(dir, "state.json"),
+		Sources:        []core.Source{github.New(s.opts)},
+		Destinations:   []core.Destination{dst},
+		Credentials:    core.NewCredentials(map[string]core.CredentialSource{s.opts.Credential: coretest.NewCredential(token)}),
+		Concurrency:    2,
+		RepackInterval: 24 * time.Hour,
+		Clock:          s.clock,
+		Log:            slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -50,9 +50,36 @@ old objects, and how a rename stopped partway recovers.
   race: the last writer wins, and archive refs only the loser added drop out of `packed-refs`
   while their objects stay in the bucket. Run gbu against a given bucket and prefix from one
   machine.
-- **No deletion during an update.** Old packs after a repack, and objects no ref reaches, stay.
-  Deleting them belongs to plan step 5b, which must keep every object an archive ref in the
-  bucket reaches, including ones only the bucket has after the cache was rebuilt.
+- **Deleting what a repack replaced.** After a repack of the cache
+  ([0004](0004-run-and-mirror-cache.md)), the bucket holds packs and loose objects the cache no
+  longer has. An update deletes them last, after the uploads, `packed-refs`, `HEAD` and the
+  LFS objects, and only those whose every object the cache still holds: the update has just
+  made sure the bucket holds every file of the cache, so no object leaves the bucket, and refs
+  never name a missing object at any point. A pack's objects come from its `.idx` in the
+  bucket, read as `gbu verify` reads it ([0021](0021-verify.md)): a version 2 index of a
+  SHA-1 or SHA-256 repo whose own checksum is right. They are checked against the cache with
+  `git cat-file --batch-check`; a loose object is checked by its name.
+  - A pack holding objects the cache lacks stays, as after the cache was lost and rebuilt:
+    the bucket's archive refs still reach them. Its `.idx` is downloaded again on every
+    update to tell, a cost accepted for the case after a lost cache.
+  - A damaged `.idx` (cut short, wrong layout or checksum) of a pack the cache no longer has
+    fails every update with an error naming its key, and its pack stays: nothing tells what
+    the pack holds. Replacing or deleting that index by hand clears it.
+  - A pack without its `.idx` in the bucket stays too; an update writes every `.idx` right
+    after the packs, so only a store that lost one leaves that.
+  - `cat-file --batch-check` proves the cache has an object, not that its bytes are whole.
+    A pack of the cache damaged on disk could let a good bucket pack holding the same objects
+    go. Accepted: `gbu verify` runs fsck on the cache, which finds that.
+  - A pack is deleted before its `.idx`: stopped between the two, the bucket holds an index
+    without its pack, which git ignores, and the next update deletes it. Until then `gbu
+    verify` reports that index.
+  - Only names gbu writes itself are ever deleted ([0022](0022-stored-shapes.md)):
+    `objects/pack/pack-<id>.pack` and `.idx`, where `<id>` is 40 or 64 hex digits as git
+    names a pack, and loose objects `objects/xx/<rest>`. Anything else, such as
+    `pack-extra.idx`, a `.rev`, or a file outside `objects/` that a newer gbu or a person
+    added, stays.
+  - A failed delete fails the update, after everything else is written; the LFS upload's
+    error, if any, is reported with it.
 - **Large files** go up as multipart uploads, each part read from its own section of the
   file. A part is 64 MiB, or for a file over 625 GiB the smallest whole number of MiB that
   fits it in S3's 10,000 parts. A failed part or completion aborts the upload, so no partial
@@ -93,12 +120,33 @@ old objects, and how a rename stopped partway recovers.
 - **DeleteObjects in batches** — rejected for now: the call needs a checksum header, which is
   where S3-compatible stores differ ([0008](0008-s3-via-aws-sdk-go-v2.md)). A repo has few
   objects, since the cache stores each fetch as one pack.
+- **Deleting every pack the cache no longer has, by name** — rejected: after the cache was
+  lost and rebuilt, the bucket's old packs hold the only copies of what its archive refs
+  reach, and the cache never had their names.
+- **Walking what the bucket's refs reach before deleting** — rejected: it needs the objects
+  themselves, a download of the whole repo. Checking that the cache holds every object of a
+  pack needs only the pack's index, and keeps objects no ref reaches too.
 - **Uploading `config`, `.rev` and `.bitmap`** — rejected: git doesn't need them, and fewer
   objects make an update and a rename cheaper.
 
 ## Consequences
 
-The bucket grows with every repack of the cache until step 5b. CopyObject copies at most 5 GB,
+The bucket's object count follows the cache's pack count, which a geometric repack keeps near
+the logarithm of the repo's object count. Deleting needs `s3:DeleteObject`: a key without
+it, or a bucket with Object Lock in compliance mode, fails every update after a repack until
+the policy allows the delete. A versioned bucket keeps each deleted pack as a noncurrent
+version until a lifecycle rule expires it. A restore that lists the prefix while an update
+deletes may find a pack gone and has to start again. CopyObject copies at most 5 GB,
 so renaming a repo with a larger pack fails, with the old prefix left whole; UploadPartCopy
 would lift that if it ever matters. The checksum setting and a rename still need a real AWS
 bucket and a B2 or MinIO one, as an owner check.
+
+## Amendments
+
+- 2026-12-05: step 5b. An update deletes, last, the packs and loose objects a repack of the
+  cache replaced, only when the cache holds every object in them, a pack before its index.
+- 2026-12-05: step 5b review. The index is read with verify's parser, not `git show-index`;
+  a damaged index fails the update naming its key; recorded the re-downloaded indexes, what
+  `cat-file` proves, and what verify reports after a stopped delete.
+- 2026-12-05: merge with step 6c. Prune deletes only the names gbu writes itself, as
+  [0022](0022-stored-shapes.md) asks of an older gbu.

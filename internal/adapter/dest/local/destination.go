@@ -28,13 +28,15 @@ var (
 const archiveRefspec = core.RefsArchive + "*:" + core.RefsArchive + "*"
 
 // initOptions are the settings of each destination repo (record 0005). The files ref format
-// lets any git since 2.32 read a copy restored elsewhere. gc.auto=0 stops git from repacking a
-// copy on a slow share in the middle of a run; the archive refs keep every commit reachable,
-// so a repack would save little. fetch.unpackLimit=1 stores each fetch as one pack instead of
-// many loose objects, which a network share writes slowly.
+// lets any git since 2.32 read a copy restored elsewhere. gc.auto=0 and maintenance.auto=false
+// stop git from repacking a copy on a slow share whenever a fetch adds to it; the run repacks
+// it on its own interval instead (Repack). fetch.unpackLimit=1 stores each fetch as one pack
+// instead of many loose objects, which a network share writes slowly.
 var initOptions = git.InitOptions{
 	RefFormat: "files",
-	Config:    []git.Setting{{Key: "gc.auto", Value: "0"}, {Key: "fetch.unpackLimit", Value: "1"}},
+	Config: []git.Setting{
+		{Key: "gc.auto", Value: "0"}, {Key: "maintenance.auto", Value: "false"}, {Key: "fetch.unpackLimit", Value: "1"},
+	},
 }
 
 // Destination keeps a bare copy of each repo under a root folder. It is safe for concurrent
@@ -136,6 +138,27 @@ func (d *Destination) Rename(_ context.Context, from, to core.Repo) (string, err
 		return "", fmt.Errorf("local destination %s: move %s to %s: %w", d.name, fromRel, toRel, err)
 	}
 	return "", nil
+}
+
+// Repack combines the packs of repo's copy (git.Runner.Repack), which otherwise gains one
+// with every update. The run calls it on the cache's repack interval (record 0005). A repo
+// with no copy is an error wrapping fs.ErrNotExist, and nothing is created.
+func (d *Destination) Repack(ctx context.Context, repo core.Repo) error {
+	rel, err := repo.Path()
+	if err != nil {
+		return fmt.Errorf("local destination %s: %w", d.name, err)
+	}
+	if err := d.checkRoot(); err != nil {
+		return err
+	}
+	dir := filepath.Join(d.root, rel)
+	if _, err := os.Stat(filepath.Join(dir, "objects")); err != nil {
+		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
+	}
+	if err := d.git.Repack(ctx, dir); err != nil {
+		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
+	}
+	return nil
 }
 
 // move renames the folder at fromRel to toRel, both under the root.

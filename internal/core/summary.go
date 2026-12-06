@@ -112,6 +112,8 @@ type RepoResult struct {
 	MovedFrom string
 	// Destinations has one entry per destination, in the order the run was given them.
 	Destinations []DestResult
+	// repack marks a cache repo due for a repack, and repacked one the run repacked.
+	repack, repacked bool
 }
 
 // ArchivedRef is one ref kept because it was deleted or rewritten upstream.
@@ -140,4 +142,6 @@ type DestResult struct {
 	// renameFailed marks a failed Status that came from Rename: the copy is still at its old
 	// place, and Update never ran.
 	renameFailed bool
+	// repack marks a copy due for a repack at a Repacker, and repacked one the run repacked.
+	repack, repacked bool
 }
