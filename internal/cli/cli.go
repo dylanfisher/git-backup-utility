@@ -34,9 +34,9 @@ const (
 )
 
 // Build turns a loaded config into the run's sources and destinations, every one running git
-// through g and logging to log. The entry point supplies it, since it is the tier that knows
-// every adapter.
-type Build func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination)
+// through g, reading credentials through creds and logging to log. The entry point supplies
+// it, since it is the tier that knows every adapter.
+type Build func(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination)
 
 // Credentials turns a loaded config's credentials into a resolver that reads environment
 // variables through env. The entry point supplies it, as it does Build.
@@ -63,6 +63,9 @@ type Options struct {
 	Executable func() (string, error)
 	// Credentials makes the resolver for the config's credentials.
 	Credentials Credentials
+	// Store returns the OS credential store that gbu auth writes to and credentials of kind
+	// keychain read from, finding its folders through env.
+	Store func(env config.Env) (core.CredentialStore, error)
 }
 
 // command is one subcommand. run gets the arguments after the command's name.
@@ -75,6 +78,7 @@ type command struct {
 // commands lists every subcommand in name order. The usage text is generated from it.
 func commands() []command {
 	return []command{
+		{name: "auth", summary: "store a credential in the OS credential store, or remove it", run: runAuth},
 		{name: "init", summary: "write a commented default config file", run: runInit},
 		{name: "run", summary: "back up every repo the config lists, once", run: runRun},
 		{name: "schedule", summary: "install, remove or check the scheduled backup", run: runSchedule},

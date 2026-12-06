@@ -2,8 +2,6 @@ package github_test
 
 import (
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"testing"
@@ -11,27 +9,21 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/github"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/core/coretest"
-	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git/gittest"
 )
 
 // A repo GitHub lists with has_wiki, whose wiki nobody has written, ends in a run as backed
-// up, with its wiki skipped as absent, and the run doesn't fail. The git host is a static
-// file server holding the repo for git's dumb HTTP protocol; the wiki's URL answers 404, as
-// GitHub's does.
+// up with the source's token, with its wiki skipped as absent, and the run doesn't fail. The
+// git host serves the repo over smart HTTP only to a client that sends the token, as GitHub
+// does a private repo; the wiki's URL answers 404, as GitHub's does.
 func TestRunSkipsAGitHubWikiWithNoRepository(t *testing.T) {
 	t.Parallel()
 	r := gittest.Runner(t)
 	up := gittest.NewRepo(t, r)
 	up.Commit("one")
 	root := t.TempDir()
-	bare := filepath.Join(root, "me", "a.git")
-	up.Git("clone", "--quiet", "--bare", up.Dir, bare)
-	if _, err := r.Run(t.Context(), git.Cmd{GitDir: bare, Args: []string{"update-server-info"}}); err != nil {
-		t.Fatal(err)
-	}
-	gitSrv := httptest.NewServer(http.FileServer(http.Dir(root)))
-	t.Cleanup(gitSrv.Close)
+	up.Git("clone", "--quiet", "--bare", up.Dir, filepath.Join(root, "me", "a.git"))
+	gitSrv := gittest.NewServer(t, root, "x-access-token", token)
 	gitURL, err := url.Parse(gitSrv.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +44,7 @@ func TestRunSkipsAGitHubWikiWithNoRepository(t *testing.T) {
 		StatePath:    filepath.Join(dir, "state.json"),
 		Sources:      []core.Source{github.New(s.opts)},
 		Destinations: []core.Destination{dst},
+		Credentials:  core.NewCredentials(map[string]core.CredentialSource{s.opts.Credential: coretest.NewCredential(token)}),
 		Concurrency:  2,
 		Clock:        s.clock,
 		Log:          slog.New(slog.DiscardHandler),

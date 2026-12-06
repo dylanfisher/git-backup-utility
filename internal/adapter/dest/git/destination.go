@@ -32,9 +32,12 @@ const batchSize = 500
 // Destination pushes each repo to its own target repo. It is safe for concurrent use on
 // different repos.
 type Destination struct {
-	name  string
-	url   libgit.RemoteTemplate
-	init  bool
+	name string
+	url  libgit.RemoteTemplate
+	init bool
+	// auth names the credential sent to an https target's host; creds resolves it.
+	auth  core.Auth
+	creds *core.Credentials
 	git   *libgit.Runner
 	clock clock.Clock
 	// batch is how many refspecs one git call takes; batchSize outside tests.
@@ -47,9 +50,14 @@ type Destination struct {
 
 // New returns a destination called name that pushes each repo to the remote url gives for it.
 // With init, a missing target is created with `git init --bare` over ssh, or for a file://
-// URL. clk dates the archive refs it makes at a target.
-func New(name string, url libgit.RemoteTemplate, init bool, runner *libgit.Runner, clk clock.Clock) *Destination {
-	return &Destination{name: name, url: url, init: init, git: runner, clock: clk, batch: batchSize, claimed: map[string]string{}}
+// URL. A non-zero auth names the credential, resolved through creds, that every git call
+// sends to an https target's host (record 0007). clk dates the archive refs it makes at a
+// target.
+func New(name string, url libgit.RemoteTemplate, init bool, auth core.Auth, creds *core.Credentials, runner *libgit.Runner, clk clock.Clock) *Destination {
+	return &Destination{
+		name: name, url: url, init: init, auth: auth, creds: creds, git: runner, clock: clk,
+		batch: batchSize, claimed: map[string]string{},
+	}
 }
 
 // Name returns the destination's name from the config.
@@ -100,11 +108,15 @@ func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath stri
 }
 
 func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cachePath string) error {
+	g, err := d.creds.Git(ctx, d.git, d.auth, remote)
+	if err != nil {
+		return err
+	}
 	opts := libgit.RemoteRefsOptions{InitBare: d.init}
 	if d.init && repo.DefaultBranch != "" {
 		opts.HEAD = "refs/heads/" + repo.DefaultBranch
 	}
-	target, err := d.git.RemoteRefs(ctx, remote, opts)
+	target, err := g.RemoteRefs(ctx, remote, opts)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return err
@@ -114,7 +126,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 		return fmt.Errorf("can't read the target; it must already exist, or set \"init\" to "+
 			"create it over ssh: %w", err)
 	}
-	plan, err := core.PlanTarget(ctx, d.git, d.clock, cachePath, target)
+	plan, err := core.PlanTarget(ctx, g, d.clock, cachePath, target)
 	if err != nil {
 		return err
 	}
@@ -131,7 +143,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 			archives = append(archives, a.Object+":"+a.Archive)
 		}
 		err := d.batches(lost, func(specs []string) error {
-			return d.git.Fetch(ctx, cachePath, remote, specs, false)
+			return g.Fetch(ctx, cachePath, remote, specs, false)
 		})
 		if err != nil {
 			return err
@@ -141,7 +153,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 	// moved branch without its archive. A batch that landed before a failure is reused by the
 	// next update: PlanTarget skips an object an archive ref of the same ref already holds.
 	err = d.batches(archives, func(specs []string) error {
-		return d.git.Push(ctx, cachePath, remote, specs, false)
+		return g.Push(ctx, cachePath, remote, specs, false)
 	})
 	if err != nil {
 		return err
@@ -149,7 +161,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 	if !plan.Mirror {
 		return nil
 	}
-	return d.git.Push(ctx, cachePath, remote, core.TargetRefspecs, true)
+	return g.Push(ctx, cachePath, remote, core.TargetRefspecs, true)
 }
 
 // batches calls f with specs in order, at most d.batch at a time, and stops at the first error.

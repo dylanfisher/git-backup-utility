@@ -33,6 +33,20 @@ type Repo struct {
 	// written a page in. When its remote has no repository there, the run reports it as
 	// StatusAbsent instead of failing it, and makes no cache repo for it.
 	Optional bool
+	// Auth names the credential the run's git sends to the clone URL's scheme and host when it
+	// reads this repo. The zero value sends none.
+	Auth Auth
+}
+
+// Auth is the credential a repo's git sends, by name, so a Repo, which logs and the summary
+// print, never holds the secret. The run resolves it through RunOptions.Credentials when it
+// fetches (record 0007). A source sets it only on repos whose clone URL is on a host it trusts
+// with the credential.
+type Auth struct {
+	// Credential is the name of a credential in the config.
+	Credential string
+	// Username is sent with the secret, such as "x-access-token" for a GitHub token.
+	Username string
 }
 
 // Path returns the repo's path relative to the cache root and to a destination's root:

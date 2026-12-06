@@ -25,6 +25,7 @@ type home struct {
 	state  string // gbu's state folder
 	data   string // gbu's data folder
 	dest   string // an existing folder for a local destination
+	github githubHosts
 }
 
 func newHome(t *testing.T) *home {
@@ -47,6 +48,7 @@ func newHome(t *testing.T) *home {
 		state:  filepath.Join(vars["XDG_STATE_HOME"], "gbu"),
 		data:   filepath.Join(vars["XDG_DATA_HOME"], "gbu"),
 		dest:   dest,
+		github: githubCom,
 	}
 }
 
@@ -60,7 +62,7 @@ type result struct {
 func (h *home) gbuCtx(ctx context.Context, args ...string) result {
 	h.t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := run(ctx, args, h.env, &stdout, &stderr)
+	code := run(ctx, args, h.env, h.github, &stdout, &stderr)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 

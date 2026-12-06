@@ -53,7 +53,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 			}}},
 		},
 		Destinations: []Destination{
-			{Name: "nas", Settings: GitDestination{URL: mustTemplate(t, "ssh://nas/volume1/backups/{host}/{owner}/{name}.git")}},
+			{Name: "nas", Settings: GitDestination{URL: mustTemplate(t, "ssh://nas/volume1/backups/{host}/{owner}/{name}.git"), Username: "x-access-token"}},
 			{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}},
 		},
 		Concurrency: 4,
@@ -62,6 +62,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
 			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},
 			{Name: "github-file", Settings: FileCredential{Path: "/home/u/.config/gbu/github-token"}},
+			{Name: "github-keychain", Settings: KeychainCredential{}},
 		},
 	}
 	if !reflect.DeepEqual(cfg, want) {

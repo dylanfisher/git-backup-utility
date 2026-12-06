@@ -117,7 +117,7 @@ func (f *fixture) dest(t *testing.T, init bool) (*gitdest.Destination, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gitdest.New("nas", tmpl, init, f.r, f.clk), filepath.Join(f.root, "example.com", "me", "proj.git")
+	return gitdest.New("nas", tmpl, init, core.Auth{}, nil, f.r, f.clk), filepath.Join(f.root, "example.com", "me", "proj.git")
 }
 
 // newTarget creates an empty bare repo at path, as a person would before the first run.
@@ -231,7 +231,7 @@ func TestUpdateWithInitOverSSH(t *testing.T) {
 	}
 	f.repo.Name = `it's "a" $(repo)`
 
-	if err := gitdest.New("nas", tmpl, true, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
+	if err := gitdest.New("nas", tmpl, true, core.Auth{}, nil, f.r, f.clk).Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +270,7 @@ func TestUpdateRefusesTwoReposWithOneTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := gitdest.New("nas", tmpl, true, f.r, f.clk)
+	d := gitdest.New("nas", tmpl, true, core.Auth{}, nil, f.r, f.clk)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestRenameWithTheSameTargetLeavesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := gitdest.New("nas", tmpl, false, f.r, f.clk)
+	d := gitdest.New("nas", tmpl, false, core.Auth{}, nil, f.r, f.clk)
 	moved := f.repo
 	moved.Host = "other.example" // the template has no {host}, so the target stays
 
@@ -363,7 +363,7 @@ func TestRenameLeavesNoUserinfoInTheNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := gitdest.New("nas", tmpl, false, f.r, f.clk)
+	d := gitdest.New("nas", tmpl, false, core.Auth{}, nil, f.r, f.clk)
 	renamed := f.repo
 	renamed.Name = "renamed"
 

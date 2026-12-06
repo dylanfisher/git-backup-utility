@@ -52,6 +52,17 @@ func FilePath(env Env) (string, error) {
 	return filepath.Join(dir, "config.json"), nil
 }
 
+// SecretsDir returns the folder where gbu auth set keeps secrets as files, on a Linux machine
+// without a Secret Service: $XDG_CONFIG_HOME/gbu/secrets, which is ~/.config/gbu/secrets when
+// the variable isn't set (record 0003).
+func SecretsDir(env Env) (string, error) {
+	dir, err := xdgDir(env, configHomeVar, ".config")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "secrets"), nil
+}
+
 // StateDir returns the folder for gbu's run state, $XDG_STATE_HOME/gbu, which is
 // ~/.local/state/gbu when the variable isn't set (record 0006).
 func StateDir(env Env) (string, error) {

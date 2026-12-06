@@ -15,8 +15,9 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 ## Decision
 
 **Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]`,
-`gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)) and
-`gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+`gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)),
+`gbu auth set <name> --from-command "<command>"` and `gbu auth remove <name>`
+([0003](0003-credential-sources.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
 
@@ -129,3 +130,11 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3b. A fourth command, `gbu schedule install | remove | status`, whose
   `status` exits 1 when the entry is missing, out of date or not active
   ([0012](0012-schedules.md)).
+- 2026-12-05: step 3c. A fifth command, `gbu auth set | remove`, which stores a credential in
+  the OS credential store or removes it ([0003](0003-credential-sources.md)). The name comes
+  right after the action, before the flags. A missing action or name, a name a store can't
+  hold, `set` without `--from-command`, or `--from-command` with `remove` is a usage error
+  (exit 2); a failing command or store, or removing a name nothing is stored under, exits 1.
+  `set` prints where it stored the credential on stdout, never the secret. `set` replaces every
+  other copy and `remove` deletes every copy, on Linux in both the files and the Secret
+  Service; a copy that can't be removed fails the command after the rest are tried.

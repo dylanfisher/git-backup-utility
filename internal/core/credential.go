@@ -3,8 +3,11 @@ package core
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
 // Secret is a credential's value. Its String and GoString return a placeholder, so a secret
@@ -78,4 +81,34 @@ func (c *Credentials) Resolve(ctx context.Context, name string) (Secret, error) 
 	}
 	c.known[name] = s
 	return s, nil
+}
+
+// Git returns g when auth names no credential, and otherwise a runner like g that sends the
+// credential's value, with auth's username, to remote's scheme and host and nowhere else
+// (record 0007). remote must be https, or http to this machine, where the value crosses no
+// network. The value is resolved here, when git is about to need it, so it never sits in a
+// Repo or a destination. c may be nil, for a run with no credentials; then a named credential
+// is an error.
+func (c *Credentials) Git(ctx context.Context, g *git.Runner, auth Auth, remote string) (*git.Runner, error) {
+	if auth == (Auth{}) {
+		return g, nil
+	}
+	name := auth.Credential
+	if c == nil {
+		return nil, fmt.Errorf("credential %q: the run has no credentials", name)
+	}
+	u, err := url.Parse(remote)
+	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !git.IsLoopback(u.Hostname())) {
+		return nil, fmt.Errorf("credential %q: %s isn't https, or http to this machine, so the credential isn't sent to it",
+			name, git.WithoutUserinfo(remote))
+	}
+	secret, err := c.Resolve(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	authed, err := g.WithCredential(git.Credential{URL: u.Scheme + "://" + u.Host, Username: auth.Username, Password: secret.Reveal()})
+	if err != nil {
+		return nil, fmt.Errorf("credential %q: %w", name, err)
+	}
+	return authed, nil
 }

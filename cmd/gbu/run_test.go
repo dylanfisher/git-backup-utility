@@ -37,9 +37,9 @@ func TestRunWithMissingSourceRepoBacksUpTheOthers(t *testing.T) {
 	}
 }
 
-// A github source in the config is built, and its listing fails with an error naming its
-// credential while the other sources are backed up. It makes no request: the token is asked
-// for first.
+// A github source whose credential the config doesn't define fails its listing with an error
+// naming the credential, while the other sources are backed up. It makes no request: the token
+// is asked for first.
 func TestRunWithGitHubSourceNamesItsCredential(t *testing.T) {
 	t.Parallel()
 	h := newHome(t)
@@ -57,7 +57,7 @@ func TestRunWithGitHubSourceNamesItsCredential(t *testing.T) {
 	if res.code != cli.ExitFailed {
 		t.Errorf("exit = %d, want %d\nstdout:\n%s\nstderr:\n%s", res.code, cli.ExitFailed, res.stdout, res.stderr)
 	}
-	if !strings.Contains(res.stdout, `source gh: failed after 0 repos: github source gh: credential "my-token"`) {
+	if !strings.Contains(res.stdout, `source gh: failed after 0 repos: github source gh: credential "my-token": no credential is called "my-token"`) {
 		t.Errorf("stdout doesn't name the github source's credential:\n%s", res.stdout)
 	}
 	if !strings.Contains(res.stdout, "would back up "+h.relPath(src.Dir)) {
@@ -137,8 +137,8 @@ func TestRunCanceledFails(t *testing.T) {
 
 	code := cli.Main(ctx, cli.Options{
 		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: version,
-		Build: func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
-			srcs, dsts := build(cfg, g, log)
+		Build: func(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination) {
+			srcs, dsts := githubCom.build(cfg, g, creds, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts
 		},
 		Credentials: credentials,

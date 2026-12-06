@@ -34,6 +34,9 @@ type RunOptions struct {
 	Sources []Source
 	// Destinations receive every repo from the cache. None is valid: the run fills the cache.
 	Destinations []Destination
+	// Credentials resolves the credentials repos name in Repo.Auth. Optional when no repo
+	// names one; a repo that does fails without it.
+	Credentials *Credentials
 	// Concurrency is how many repos are fetched and sent to destinations at once. The config
 	// limits it to 1–64; Run refuses less than 1.
 	Concurrency int
@@ -100,7 +103,7 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 		s.Finished = opts.Clock.Now()
 		return s, nil
 	}
-	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
+	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock, creds: opts.Credentials}}
 	kept, stuck, moveSaveErr := w.relocate(ctx, st, s.Repos, queue)
 	w.runAll(ctx, s.Repos, kept)
 	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
