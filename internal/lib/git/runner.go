@@ -101,7 +101,8 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 }
 
 // Run runs git with the runner's environment and deadline and returns its standard output.
-// A failure is an *Error that carries git's standard error. When ctx is canceled or the
+// A failure is an *Error that carries git's standard error, returned with whatever git wrote
+// to standard output before it failed. When ctx is canceled or the
 // deadline passes, git and every process it started are terminated, and the *Error wraps
 // ctx.Err().
 func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
@@ -144,7 +145,7 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	} else if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 		gerr.ExitCode = exit.ExitCode()
 	}
-	return nil, gerr
+	return stdout.Bytes(), gerr
 }
 
 // baseEnv returns parent with every GIT_* variable removed, except those that choose the ssh
