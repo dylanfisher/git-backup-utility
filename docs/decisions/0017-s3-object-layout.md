@@ -15,8 +15,9 @@ old objects, and how a rename stopped partway recovers.
 
 - **Layout.** A repo lives under `<prefix>/<host>/<owner>/<name>.git/`, the path
   [0004](0004-run-and-mirror-cache.md) gives it, below the optional `prefix`. It holds
-  `objects/pack/pack-*.pack` and `.idx`, any loose objects as `objects/xx/…`, `packed-refs` and
-  `HEAD`. Nothing else: no `config` (git reads a repo without one), no `.rev` or `.bitmap`
+  `objects/pack/pack-*.pack` and `.idx`, any loose objects as `objects/xx/…`, `packed-refs`,
+  `HEAD`, and the LFS objects as `lfs/objects/<aa>/<bb>/<oid>`, uploaded after `HEAD` by the
+  rules of [0018](0018-git-lfs.md). Nothing else: no `config` (git reads a repo without one), no `.rev` or `.bitmap`
   (git works without them), no `refs/` folder, since a bucket has no empty folders. A
   downloaded prefix becomes a repo once `refs/` is created in it; restore (plan step 4c)
   does that.

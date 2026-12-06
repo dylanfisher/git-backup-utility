@@ -80,7 +80,8 @@ func (d *Destination) Name() string { return d.opts.Name }
 
 // Update brings repo's objects in the bucket up to date with the cache repo at cachePath. It
 // uploads the pack files and loose objects the bucket lacks, every index after the packs, then
-// one packed-refs object generated from the cache's refs, then the cache's HEAD. A pack is
+// one packed-refs object generated from the cache's refs, then the cache's HEAD, and last the
+// LFS objects the bucket lacks (putLFSObjects). A pack is
 // sent again when the bucket's copy has another size, or when its name isn't its checksum,
 // and its index goes with it. A packed-refs object in the bucket that isn't exactly git's
 // format fails the update before anything is written. A run stopped
@@ -158,6 +159,15 @@ func (d *Destination) update(ctx context.Context, prefix, cachePath string) erro
 			return err
 		}
 	}
+	if err := d.putHEAD(ctx, c, prefix, cachePath, have); err != nil {
+		return err
+	}
+	// After the refs, so a failed LFS upload doesn't hold back the history.
+	return d.putLFSObjects(ctx, c, prefix, cachePath, have)
+}
+
+// putHEAD writes the cache's HEAD as the repo's HEAD, unless the bucket's is the same.
+func (d *Destination) putHEAD(ctx context.Context, c *s3.Client, prefix, cachePath string, have map[string]int64) error {
 	head, err := os.ReadFile(filepath.Join(cachePath, headFile))
 	if err != nil {
 		return err

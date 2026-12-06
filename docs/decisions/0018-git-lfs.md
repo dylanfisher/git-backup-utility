@@ -74,9 +74,13 @@ destination on every run. Objects the fetch did bring stay in the cache.
   `git-lfs-transfer`, fails every update this way while its refs stay current; the fix is
   an LFS-capable target or a `local` destination on the share. Without git-lfs the push is
   skipped without a second warning.
-- `s3` (step 4b, built in parallel) is not covered here. It must upload the cache's
-  `lfs/objects` files under the repo's prefix, as it uploads pack files, only adding; 4b or a
-  follow-up step does that and amends this record.
+- `s3` uploads each file under the cache's `lfs/objects` that the bucket lacks to the same
+  path under the repo's prefix, `lfs/objects/<aa>/<bb>/<oid>`, after `HEAD`, with the same
+  single or multipart upload as a pack, so an object appears whole or not at all. It follows
+  `local`'s rules: an object the bucket has is never rewritten, one the cache no longer has
+  stays, an object in the bucket of another size than the cache's fails the update with its
+  key, and so does anything in the cache's store but folders and plain files. A rename copies
+  the LFS objects with the rest of the prefix ([0017](0017-s3-object-layout.md)).
 
 **Tests** use a stand-in `git-lfs` script first on `PATH` (`gittest.NewFakeLFS`) to check the
 calls, the arguments and that the scoped credential reaches git-lfs, and an empty `PATH`
@@ -118,3 +122,8 @@ them. A repo whose upstream LFS server has lost objects fails on every run until
 come back or the owner stops backing it up; the summary names it each time. Restoring from a
 `local` copy needs git-lfs on the restoring machine to check the files out; the objects are in
 the copy's `lfs/objects`, where git-lfs looks.
+
+## Amendments
+
+- 2026-12-05: step 4b. `s3` carries LFS objects too, by `local`'s rules, uploaded after
+  `HEAD`; replaces the note that left `s3` to a later step.
