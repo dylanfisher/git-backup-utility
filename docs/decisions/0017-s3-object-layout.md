@@ -72,10 +72,14 @@ old objects, and how a rename stopped partway recovers.
     go. Accepted: `gbu verify` runs fsck on the cache, which finds that.
   - A pack is deleted before its `.idx`: stopped between the two, the bucket holds an index
     without its pack, which git ignores, and the next update deletes it. Until then `gbu
-    verify` reports that index. Files that aren't a
-  pack, an index or a loose object, and every file outside `objects/`, are left alone. A
-  failed delete fails the update, after everything else is written; the LFS upload's error,
-  if any, is reported with it.
+    verify` reports that index.
+  - Only names gbu writes itself are ever deleted ([0022](0022-stored-shapes.md)):
+    `objects/pack/pack-<id>.pack` and `.idx`, where `<id>` is 40 or 64 hex digits as git
+    names a pack, and loose objects `objects/xx/<rest>`. Anything else, such as
+    `pack-extra.idx`, a `.rev`, or a file outside `objects/` that a newer gbu or a person
+    added, stays.
+  - A failed delete fails the update, after everything else is written; the LFS upload's
+    error, if any, is reported with it.
 - **Large files** go up as multipart uploads, each part read from its own section of the
   file. A part is 64 MiB, or for a file over 625 GiB the smallest whole number of MiB that
   fits it in S3's 10,000 parts. A failed part or completion aborts the upload, so no partial
@@ -144,3 +148,5 @@ bucket and a B2 or MinIO one, as an owner check.
 - 2026-12-05: step 5b review. The index is read with verify's parser, not `git show-index`;
   a damaged index fails the update naming its key; recorded the re-downloaded indexes, what
   `cat-file` proves, and what verify reports after a stopped delete.
+- 2026-12-05: merge with step 6c. Prune deletes only the names gbu writes itself, as
+  [0022](0022-stored-shapes.md) asks of an older gbu.

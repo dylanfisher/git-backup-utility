@@ -42,12 +42,18 @@ func (d *Destination) prune(ctx context.Context, c *s3.Client, prefix, cachePath
 		if !ok {
 			continue
 		}
-		switch {
-		case strings.HasSuffix(base, ".idx"):
+		// Only the names gbu writes, pack-<checksum>.pack and .idx, as git names every pack
+		// (record 0022): whatever else a newer gbu or a person put here stays.
+		name, ext, _ := strings.Cut(base, ".")
+		if !isOID(name) {
+			continue
+		}
+		switch ext {
+		case "idx":
 			if _, ok := have[strings.TrimSuffix(rel, ".idx")+".pack"]; !ok {
 				drop = append(drop, rel) // an index without its pack holds nothing git reads
 			}
-		case strings.HasSuffix(base, ".pack"):
+		case "pack":
 			idx := strings.TrimSuffix(rel, ".pack") + ".idx"
 			if _, ok := have[idx]; !ok {
 				continue

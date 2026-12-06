@@ -240,6 +240,34 @@ func TestUpdateFailsOnADamagedIndexOfAReplacedPack(t *testing.T) {
 	}
 }
 
+// Prune deletes only names gbu writes itself (record 0022): files a newer gbu or a person put
+// under objects/, such as a pack not named by its checksum or a .rev, stay.
+func TestUpdateLeavesFilesItDoesntWrite(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newFakeS3(t)
+	d := newDest(t, f, fake)
+	foreign := []string{
+		"objects/pack/pack-extra.idx",
+		"objects/pack/pack-extra2.pack",
+		"objects/pack/pack-" + strings.Repeat("a", 40) + ".rev",
+		"objects/info/packs",
+	}
+	for _, rel := range foreign {
+		fake.setObject(repoPrefix+rel, []byte("not gbu's"))
+	}
+
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rel := range foreign {
+		if _, ok := fake.object(repoPrefix + rel); !ok {
+			t.Errorf("the update deleted %s, which gbu never writes", rel)
+		}
+	}
+}
+
 // A loose object the bucket holds is deleted once the cache has packed it.
 func TestUpdateDeletesLooseObjectsTheCachePacked(t *testing.T) {
 	t.Parallel()
