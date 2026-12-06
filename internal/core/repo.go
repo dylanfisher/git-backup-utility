@@ -63,6 +63,17 @@ func (r Repo) Path() (string, error) {
 	return filepath.Join(r.Host, r.Owner, r.Name+".git"), nil
 }
 
+// Label names the repo by its folder in the cache and at each destination,
+// <host>/<owner>/<name>.git, as logs, the run summary and the state name it. A repo whose
+// fields can't make a folder is named by them, quoted. It never holds the clone URL, which may
+// hold a password.
+func (r Repo) Label() string {
+	if p, err := r.Path(); err == nil {
+		return p
+	}
+	return fmt.Sprintf("%q", r.Host+"/"+r.Owner+"/"+r.Name)
+}
+
 // checkPathPart rejects a value that would not be exactly one directory level. Backslash is
 // refused too, because it separates paths on Windows and a name holding one is never meant as
 // a single directory.

@@ -28,6 +28,7 @@ type fixture struct {
 	up    *gittest.Repo
 	root  string
 	lock  string
+	state string
 	clock *clocktest.Clock
 	dst   *coretest.Destination
 }
@@ -42,6 +43,7 @@ func newFixture(t *testing.T) *fixture {
 		up:    gittest.NewRepo(t, r),
 		root:  filepath.Join(dir, "mirrors"),
 		lock:  filepath.Join(dir, "state", "run.lock"),
+		state: filepath.Join(dir, "state", "state.json"),
 		clock: clocktest.New(t0),
 		dst:   coretest.NewDestination("dst"),
 	}
@@ -66,6 +68,7 @@ func (f *fixture) options(sources ...core.Source) core.RunOptions {
 		Git:          f.git,
 		CacheRoot:    f.root,
 		LockPath:     f.lock,
+		StatePath:    f.state,
 		Sources:      sources,
 		Destinations: []core.Destination{f.dst},
 		Concurrency:  4,

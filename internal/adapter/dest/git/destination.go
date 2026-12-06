@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +15,10 @@ import (
 	libgit "github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-var _ core.Destination = (*Destination)(nil)
+var (
+	_ core.Destination = (*Destination)(nil)
+	_ core.Renamer     = (*Destination)(nil)
+)
 
 // archiveRefspec pushes archive refs without "+" and without prune: an archive ref is only
 // ever added, so one the cache has lost, as a rebuilt cache has, stays at the target.
@@ -59,28 +63,24 @@ func New(name string, url libgit.RemoteTemplate, init bool, auth core.Auth, cred
 // Name returns the destination's name from the config.
 func (d *Destination) Name() string { return d.name }
 
-// Target returns the remote that repo is pushed to, without userinfo, for the run state and
-// messages.
-func (d *Destination) Target(repo core.Repo) (string, error) {
-	remote, err := d.remote(repo)
+// Rename follows a repo renamed upstream (record 0005). gbu can't rename or delete a repo on
+// another host, so it touches neither target: it returns from's target, without userinfo, as
+// the copy left behind, and the next Update pushes to to's. When both names give one target,
+// or from's name gives none, there is no old copy of its own, and the error wraps
+// fs.ErrNotExist.
+func (d *Destination) Rename(_ context.Context, from, to core.Repo) (string, error) {
+	old, err := d.remote(from)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("git destination %s: %s never had a target: %w: %w", d.name, from.Label(), err, fs.ErrNotExist)
 	}
-	return libgit.WithoutUserinfo(remote), nil
-}
-
-// LeftBehind returns the run summary's note for a repo whose target is no longer previous, a
-// value Target returned on an earlier run, as after a rename upstream. gbu can't rename or
-// delete a repo on another host, so the old target stays as it was, and Update pushes to the
-// new one. It returns "" when the target hasn't changed.
-func (d *Destination) LeftBehind(repo core.Repo, previous string) (string, error) {
-	now, err := d.Target(repo)
-	if err != nil || now == previous {
-		return "", err
+	now, err := d.remote(to)
+	if err != nil {
+		return "", fmt.Errorf("git destination %s: %w", d.name, err)
 	}
-	return fmt.Sprintf("git destination %s: %s/%s now pushes to %s; the old target %s was left as "+
-		"it was, since gbu can't rename or delete a repo on another host", d.name, repo.Owner,
-		repo.Name, now, previous), nil
+	if old == now {
+		return "", fmt.Errorf("git destination %s: %s keeps its target: %w", d.name, to.Label(), fs.ErrNotExist)
+	}
+	return libgit.WithoutUserinfo(old), nil
 }
 
 // Update brings repo's target up to date with the cache repo at cachePath. The target must

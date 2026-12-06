@@ -133,7 +133,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       fetch through a local smart-HTTP test server that requires auth, the token is in no
       `.git/config`, URL or argument list, and a helper named in a stand-in global config is
       never called.
-- [ ] **2d Renames and deletions** (after 2b). State file under `$XDG_STATE_HOME/gbu/`: repo ID to
+- [x] `bc19213` **2d Renames and deletions** (after 2b). State file under `$XDG_STATE_HOME/gbu/`: repo ID to
       cache path and to the path each destination last used, last result per repo and per
       destination, gone-upstream flags. A renamed repo's cache moves, and so does its folder in
       a `local` destination; a vanished repo is kept and flagged. A source that fails to list
@@ -323,3 +323,7 @@ One line per entry, dated, newest last.
   copy in a store read later, a long name could split `security -i`'s line, the file store accepted
   a folder or file others could swap, and keychain secrets that wouldn't read back are refused.
   Without a session bus, Linux now stores and reads files only.
+- 2026-12-05: 2d merged after review (PASS); fixed from it: a new repo blocked at a destination
+  wrote a state the next run discarded, a stray `}` passed the strict read, the state is now saved
+  after each move so a crashed chain self-heals, and "gone upstream" became "no longer listed".
+  The git destination's rename moved to `core.Renamer`; 4a's `Target`/`LeftBehind` are gone.

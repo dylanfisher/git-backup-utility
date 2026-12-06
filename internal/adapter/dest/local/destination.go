@@ -13,10 +13,14 @@ import (
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/file"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-var _ core.Destination = (*Destination)(nil)
+var (
+	_ core.Destination = (*Destination)(nil)
+	_ core.Renamer     = (*Destination)(nil)
+)
 
 // archiveRefspec copies archive refs without "+" and is fetched without prune: an archive ref
 // is only ever added, so one the cache has lost, as a rebuilt cache has, stays here.
@@ -73,6 +77,41 @@ func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath stri
 		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
 	}
 	return nil
+}
+
+// Rename moves the copy of from to where to's copy belongs, for a repo renamed upstream
+// (record 0005), and returns "": nothing is left behind. It creates the folders above the new
+// place below the root, never the root, as Update does. A missing old copy is an error
+// wrapping fs.ErrNotExist, and a new place that is taken one wrapping fs.ErrExist; either way
+// nothing changes. The folders the old copy leaves empty stay.
+func (d *Destination) Rename(_ context.Context, from, to core.Repo) (string, error) {
+	fromRel, err := from.Path()
+	if err != nil {
+		return "", fmt.Errorf("local destination %s: %w", d.name, err)
+	}
+	toRel, err := to.Path()
+	if err != nil {
+		return "", fmt.Errorf("local destination %s: %w", d.name, err)
+	}
+	if err := d.checkRoot(); err != nil {
+		return "", err
+	}
+	if err := d.move(fromRel, toRel); err != nil {
+		return "", fmt.Errorf("local destination %s: move %s to %s: %w", d.name, fromRel, toRel, err)
+	}
+	return "", nil
+}
+
+// move renames the folder at fromRel to toRel, both under the root.
+func (d *Destination) move(fromRel, toRel string) error {
+	old := filepath.Join(d.root, fromRel)
+	if _, err := os.Lstat(old); err != nil {
+		return err // checked first, so a missing copy creates no folders
+	}
+	if err := mkdirsBelow(d.root, filepath.Dir(toRel)); err != nil {
+		return err
+	}
+	return file.Move(old, filepath.Join(d.root, toRel))
 }
 
 func (d *Destination) update(ctx context.Context, repo core.Repo, rel, dir, cachePath string) error {

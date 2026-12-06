@@ -76,6 +76,9 @@ func TestRunTwiceKeepsRewrittenHistory(t *testing.T) {
 			t.Errorf("%s mode = %v, want 0700", dir, perm)
 		}
 	}
+	if !exists(filepath.Join(h.state, cli.StateFile)) {
+		t.Errorf("no run state in %s", h.state)
+	}
 	if !exists(filepath.Join(h.data, "mirrors", h.relPath(entryA))) {
 		t.Errorf("no cache repo for %s under %s", entryA, h.data)
 	}

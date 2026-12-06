@@ -152,11 +152,39 @@ default), then brings each destination up to date from the cache.
   children, and records the repos that finished; the rest are marked skipped, or failed if they
   were in flight. A run canceled with any step unfinished counts as canceled and fails, even
   when no single step failed; a cancel that lands after every step finished changes nothing.
-- A source that fails to list its repos fails the run for that source and marks nothing as gone.
+- A source that fails to list its repos fails the run for that source and marks nothing as
+  unlisted.
   Repos it returned alongside the error are still backed up.
-- A repo that disappears upstream keeps its backup forever, marked "gone upstream" in the state.
+- A repo its sources stop listing keeps its backup forever, marked "no longer listed by its
+  sources" in the state ([0006](0006-config-and-state.md)) with the time a listing first lacked
+  it. The mark doesn't say the repo was deleted upstream: a source's filters (owners, include
+  and exclude globs, forks, archived, private) drop a repo from a complete listing too, so gbu
+  can't tell the two apart. It is marked only when every source that last listed it listed
+  completely in this run: a source that failed, even after returning some repos, or that was
+  taken out of the config, marks none of its repos. A repo listed again loses the mark.
 - Repos are identified by the host's stable ID where it has one (GitHub does), so a rename moves
-  the cache directory instead of starting a second copy.
+  the cache directory instead of starting a second copy. A repo with no ID (a `list` repo) is
+  identified by its folder, which can't change without naming another repo.
+  - Moves happen after the listing and before any fetch, one at a time, so no worker fetches
+    into a folder another repo is leaving. The cache folder moves first, then the copy at each
+    destination ([0005](0005-destination-kinds.md), Renames).
+  - A move whose new folder is taken fails that repo loudly and changes nothing: no move, no
+    fetch, no destination, and the state keeps the old folder, so the next run tries again. A
+    move waiting on another, as in a chain (`b` to `c`, then `a` to `b`), is retried after any
+    move goes through, so a chain completes in one run. A repo whose new folder is the old
+    folder of a move that failed fails too, since that folder still holds the other repo.
+  - A rename that changes only letter case moves the folder on a case-insensitive disk too.
+  - An old folder that is missing, as after a lost cache, means nothing to move: the fetch
+    makes a new one.
+  - The state is written after each move, so a run that dies partway still knows where every
+    moved folder is. Without that, a run that died after both moves of a chain would leave the
+    state naming the old folders, and the next run would find `b`'s old and new folders both
+    taken and fail it every time. A run that dies between a move and its write finds the old
+    folder missing next time and goes on as above. Telling whose repo a taken folder holds
+    from its contents was rejected: two repos can share every commit, as a fork does.
+  - A lost or discarded state loses the mapping, so a repo renamed since starts a second copy
+    under its new name. Both copies are kept.
+  - The folders a move leaves empty stay.
 
 ## Alternatives considered
 
@@ -218,3 +246,8 @@ stores each ref as a file.
   is skipped as absent when its remote has no repository there, instead of failing the run.
 - 2026-12-05: step 4a. A `git` destination archives at the target what its pruning push would
   drop, deciding from a listing of the target's refs.
+- 2026-12-05: step 2d. How renames move the cache (before any fetch, one at a time, a taken
+  folder failing the repo, chains, the state written after each move, a lost state), and when
+  a repo is marked as no longer listed: only when every source that last listed it listed
+  completely. Review: "gone upstream" became "no longer listed by its sources", since a
+  source's filters drop repos too.

@@ -9,9 +9,10 @@ import (
 )
 
 // summary returns a run's summary as plain text for stdout, which reads the same in a terminal
-// and in a scheduler's log: a line per source, a line per repo with what it archived and any
-// destination that failed, and a last line with the totals that starts with the outcome. It
-// never prints a clone URL, which may hold a password; a repo is named by its folder.
+// and in a scheduler's log: a line per source, a line per repo with what it archived, moved
+// and any destination that failed, a line per repo its sources no longer list, and a last line with the
+// totals that starts with the outcome. It never prints a clone URL, which may hold a
+// password; a repo is named by its folder.
 func summary(s core.Summary) string {
 	var b strings.Builder
 	what := "run"
@@ -31,13 +32,19 @@ func summary(s core.Summary) string {
 		t.add(r)
 		writeRepo(&b, r)
 	}
+	for _, u := range s.Unlisted {
+		fmt.Fprintf(&b, "no longer listed by its sources, backup kept: %s\n", u)
+	}
+	if s.StateErr != nil {
+		fmt.Fprintf(&b, "state: %s\n", indent(s.StateErr))
+	}
 	b.WriteString(t.line(s))
 	return b.String()
 }
 
 // writeRepo writes one repo's lines.
 func writeRepo(b *strings.Builder, r core.RepoResult) {
-	name := repoName(r.Repo)
+	name := r.Repo.Label()
 	switch r.Status {
 	case core.StatusPlanned:
 		dests := make([]string, len(r.Destinations))
@@ -58,6 +65,18 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 	for _, a := range r.Archived {
 		fmt.Fprintf(b, "  archived %s at %s as %s\n", a.Ref, a.Object, a.Archive)
 	}
+	if r.MovedFrom != "" {
+		fmt.Fprintf(b, "  renamed upstream from %s; moved the cache\n", r.MovedFrom)
+	}
+	// Moves happen before the fetch, so they are reported even for a repo that failed.
+	for _, d := range r.Destinations {
+		switch {
+		case d.MovedFrom != "":
+			fmt.Fprintf(b, "  destination %s: moved from %s\n", d.Name, d.MovedFrom)
+		case d.Left != "":
+			fmt.Fprintf(b, "  destination %s: the old copy stays at %s\n", d.Name, d.Left)
+		}
+	}
 	if r.Status != core.StatusOK {
 		return // a failed repo's destinations are skipped by design
 	}
@@ -69,15 +88,6 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 			fmt.Fprintf(b, "  destination %s: skipped, the run was canceled first\n", d.Name)
 		}
 	}
-}
-
-// repoName names a repo by its folder in the cache and at each destination,
-// <host>/<owner>/<name>.git. A repo whose fields can't make a folder is named by them, quoted.
-func repoName(r core.Repo) string {
-	if p, err := r.Path(); err == nil {
-		return p
-	}
-	return fmt.Sprintf("%q", r.Host+"/"+r.Owner+"/"+r.Name)
 }
 
 // totals counts a run's outcomes for the summary's last line.
