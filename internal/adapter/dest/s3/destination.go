@@ -20,7 +20,10 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-var _ core.Destination = (*Destination)(nil)
+var (
+	_ core.Destination = (*Destination)(nil)
+	_ core.Renamer     = (*Destination)(nil)
+)
 
 // The objects of a repo, relative to its prefix, that are written last, in this order: refs
 // first, then HEAD (record 0005).

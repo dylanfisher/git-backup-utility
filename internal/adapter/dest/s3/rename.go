@@ -16,14 +16,14 @@ import (
 // packed-refs and HEAD first, only once the copy is complete. It leaves nothing behind, so
 // left is always "".
 //
-// A prefix holds a copy when it has packed-refs. From with no objects at all is an error
-// wrapping fs.ErrNotExist, and so is from with objects but no packed-refs while to has none
-// either: that is an upload stopped before its first refs, not a copy. To with packed-refs
-// already is an error wrapping fs.ErrExist, and nothing changes. Objects under to without
-// packed-refs are a copy that was stopped partway, and the copy goes on over them. From
-// without packed-refs while to has them is a delete that was stopped partway, and Rename
-// finishes it. So a rename stopped anywhere leaves a whole copy at one prefix or the other,
-// and the next one completes it.
+// A prefix holds a copy when it has packed-refs. From at to's prefix already, or with no
+// objects at all, is an error wrapping fs.ErrNotExist, and so is from with objects but no
+// packed-refs while to has none either: that is an upload stopped before its first refs, not
+// a copy. To with packed-refs already is an error wrapping fs.ErrExist, and nothing changes.
+// Objects under to without packed-refs are a copy that was stopped partway, and the copy goes
+// on over them. From without packed-refs while to has them is a delete that was stopped
+// partway, and Rename finishes it. So a rename stopped anywhere leaves a whole copy at one
+// prefix or the other, and the next one completes it.
 func (d *Destination) Rename(ctx context.Context, from, to core.Repo) (string, error) {
 	src, err := d.repoPrefix(from)
 	if err != nil {
@@ -40,6 +40,9 @@ func (d *Destination) Rename(ctx context.Context, from, to core.Repo) (string, e
 }
 
 func (d *Destination) rename(ctx context.Context, src, dst string) error {
+	if src == dst {
+		return fmt.Errorf("the copy is at the new prefix already: %w", fs.ErrNotExist)
+	}
 	c, err := d.client(ctx)
 	if err != nil {
 		return err

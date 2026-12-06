@@ -83,6 +83,27 @@ func TestRenameWithNothingToMove(t *testing.T) {
 	checkNoWrites(t, fake)
 }
 
+// A rename to the prefix the copy is at already is fs.ErrNotExist: from has no copy of its
+// own, and nothing changes.
+func TestRenameToTheSamePrefix(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newFakeS3(t)
+	d := newDest(t, f, fake)
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	before := len(fake.ops())
+	if _, err := d.Rename(t.Context(), f.repo, f.repo); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("rename = %v, want fs.ErrNotExist", err)
+	}
+	for _, op := range fake.ops()[before:] {
+		if !strings.HasPrefix(op, "ListObjectsV2") {
+			t.Errorf("a rename to the same prefix made %s", op)
+		}
+	}
+}
+
 // A new prefix that already holds a repo is fs.ErrExist, and nothing changes at either.
 func TestRenameOntoAnotherRepo(t *testing.T) {
 	t.Parallel()
