@@ -35,6 +35,12 @@ gbu already runs one kind of user-written shell line, the `command` credential
 - The hook runs after the summary is written to stdout, so a slow hook doesn't hold it back.
 - A canceled run's hook runs on a context the cancel doesn't reach, so it still runs. A second
   SIGINT or SIGTERM kills gbu at once, as before, and leaves a running hook to finish alone.
+- The same holds for a hook after a run that wasn't canceled: a Ctrl-C while it runs is taken
+  by gbu's first-signal handler and doesn't stop the hook, which runs in its own process group
+  and so doesn't get the terminal's SIGINT. A second Ctrl-C kills gbu and orphans the hook,
+  which the timeout no longer bounds.
+- NUL bytes are dropped from the variables' values, since exec refuses an environment that
+  holds one and the hook wouldn't start.
 
 **Environment.** The hook gets gbu's environment, without the variables that credentials of
 kind `env` read, plus these, all set every time:

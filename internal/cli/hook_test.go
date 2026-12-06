@@ -101,6 +101,24 @@ func TestHookEnvOfARunThatStoppedEarly(t *testing.T) {
 	}
 }
 
+// exec refuses an environment holding a NUL byte, which would keep the hook from starting.
+func TestHookEnvHoldsNoNULByte(t *testing.T) {
+	t.Parallel()
+	failed := core.Summary{Started: t0, Finished: t0, Repos: []core.RepoResult{
+		{Repo: core.Repo{Host: "h", Owner: "o", Name: "a\x00b"}, Status: core.StatusFailed},
+	}}
+	for name, env := range map[string][]string{
+		"stopped": stoppedHookEnv(t0, t0, errors.New("bad\x00value")),
+		"run":     runHookEnv(failed),
+	} {
+		for _, kv := range env {
+			if strings.Contains(kv, "\x00") {
+				t.Errorf("%s: %q holds a NUL byte", name, kv)
+			}
+		}
+	}
+}
+
 func TestHookIsPickedByOutcome(t *testing.T) {
 	t.Parallel()
 	hooks := config.Hooks{OnFailure: "f", OnSuccess: "s"}

@@ -127,9 +127,12 @@ func stoppedHookEnv(started, finished time.Time, err error) []string {
 	return hookVars(outcomeFailed, started, finished, totals{}, 0, nil, "run "+outcomeFailed+": "+msg)
 }
 
-// hookVars returns the GBU_* variables, in the order record 0019 lists them.
+// hookVars returns the GBU_* variables, in the order record 0019 lists them. NUL bytes are
+// dropped from the text values: exec refuses an environment that holds one, and the hook
+// wouldn't start.
 func hookVars(outcome string, started, finished time.Time, t totals, sourcesFailed int, failedRepos []string, summary string) []string {
 	n := strconv.Itoa
+	noNUL := func(s string) string { return strings.ReplaceAll(s, "\x00", "") }
 	return []string{
 		"GBU_OUTCOME=" + outcome,
 		"GBU_STARTED=" + started.Format(time.RFC3339),
@@ -141,7 +144,7 @@ func hookVars(outcome string, started, finished time.Time, t totals, sourcesFail
 		"GBU_DESTINATIONS_FAILED=" + n(t.destFailed),
 		"GBU_SOURCES_FAILED=" + n(sourcesFailed),
 		"GBU_REFS_ARCHIVED=" + n(t.archived),
-		"GBU_FAILED_REPOS=" + strings.Join(failedRepos, "\n"),
-		"GBU_SUMMARY=" + summary,
+		"GBU_FAILED_REPOS=" + noNUL(strings.Join(failedRepos, "\n")),
+		"GBU_SUMMARY=" + noNUL(summary),
 	}
 }
