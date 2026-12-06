@@ -83,6 +83,7 @@ func commands() []command {
 	return []command{
 		{name: "auth", summary: "store a credential in the OS credential store, or remove it", run: runAuth},
 		{name: "init", summary: "write a commented default config file", run: runInit},
+		{name: "restore", summary: "restore a repo from a destination, or list its archived refs", run: runRestore},
 		{name: "run", summary: "back up every repo the config lists, once", run: runRun},
 		{name: "schedule", summary: "install, remove or check the scheduled backup", run: runSchedule},
 		{name: "status", summary: "report the last run, what failed, and whether backups are current", run: runStatus},

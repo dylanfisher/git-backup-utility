@@ -200,7 +200,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       fake on `httptest`; an upload interrupted between packs and refs leaves the previous
       snapshot intact; a rename interrupted mid-copy leaves the old prefix whole; the configured
       endpoint and path style reach the fake.
-- [ ] **4c Restore** (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
+- [x] **4c Restore** `07fabb1` (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
       each kind, plus `--before <date>` to list archived refs. Verify: a round trip per
       destination kind; the restored repo passes `git fsck`, matches the source's refs and
       archive refs, and has the source's default branch checked out.
@@ -354,3 +354,7 @@ One line per entry, dated, newest last.
   shape is pinned in testdata, and config and state fixtures from 0.1.27 must keep loading. The
   config stays unversioned and additive within a major; layouts and `refs/gbu/` names are frozen
   within a major, and an older gbu deletes only names it writes.
+- 2026-12-05: 4c merged after review (PASS with fixes): `gbu restore` needs `--to`'s parent to
+  exist and a failed restore removes only what it wrote; s3 downloads stop at the listed size,
+  refs go in through one `update-ref --stdin` so git checks their names, and LFS objects are
+  hashed against their names. Record 0020.

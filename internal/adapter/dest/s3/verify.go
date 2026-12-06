@@ -222,7 +222,7 @@ func (d *Destination) getLimited(ctx context.Context, c *s3.Client, prefix, rel 
 		return nil, fmt.Errorf("%s is missing", rel)
 	}
 	tooLarge := func(n int64) error {
-		return fmt.Errorf("%s is %d bytes, over the %d-byte limit verify reads", rel, n, limit)
+		return fmt.Errorf("%s is %d bytes, over the %d-byte limit gbu reads", rel, n, limit)
 	}
 	if size > limit {
 		return nil, tooLarge(size)
