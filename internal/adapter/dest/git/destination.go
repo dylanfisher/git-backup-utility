@@ -20,6 +20,7 @@ import (
 var (
 	_ core.Destination = (*Destination)(nil)
 	_ core.Renamer     = (*Destination)(nil)
+	_ core.Verifier    = (*Destination)(nil)
 )
 
 // archiveRefspec pushes archive refs without "+" and without prune: an archive ref is only
@@ -167,6 +168,37 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 		}
 	}
 	return pushLFS(ctx, g, cachePath, remote)
+}
+
+// Verify compares the refs of repo's target with the cache's at cachePath (record 0021),
+// reading them with git ls-remote and the destination's credential. git can't check the
+// objects of a repo it can only push to, so the target's own host answers for those. It never
+// creates a target, even with init: a missing one is a problem.
+func (d *Destination) Verify(ctx context.Context, repo core.Repo, cachePath string) error {
+	remote, err := d.remote(repo)
+	if err != nil {
+		return fmt.Errorf("git destination %s: %w", d.name, err)
+	}
+	if err := d.verify(ctx, remote, cachePath); err != nil {
+		return fmt.Errorf("git destination %s: %s: %w", d.name, libgit.WithoutUserinfo(remote), err)
+	}
+	return nil
+}
+
+func (d *Destination) verify(ctx context.Context, remote, cachePath string) error {
+	g, err := d.creds.Git(ctx, d.git, d.auth, remote)
+	if err != nil {
+		return err
+	}
+	target, err := g.RemoteRefs(ctx, remote, libgit.RemoteRefsOptions{})
+	if err != nil {
+		return fmt.Errorf("can't read the target: %w", err)
+	}
+	cache, err := d.git.ListRefs(ctx, cachePath, "")
+	if err != nil {
+		return err
+	}
+	return core.CompareRefs(cache, target)
 }
 
 // pushLFS pushes the cache's LFS objects to remote's LFS server with g, on every update, since
