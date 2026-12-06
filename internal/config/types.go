@@ -49,6 +49,8 @@ func (v values) str(name string) string { return get[string](v, name) }
 
 func (v values) integer(name string) int { return get[int](v, name) }
 
+func (v values) flag(name string) bool { return get[bool](v, name) }
+
 // strs returns a list of strings, from the file ([]any) or from a default ([]string). The
 // result is a copy, so a caller can't change a default shared by every config.
 func (v values) strs(name string) []string {
@@ -169,6 +171,19 @@ func (t integer) decode(d *decoder, path string, n *node) (any, bool) {
 		d.at(n.off, path, "must be at most %d, got %s", t.max, s)
 	}
 	return nil, false
+}
+
+// boolean is true or false.
+type boolean struct{}
+
+func (boolean) describe() string { return boolNode.describe() }
+
+func (t boolean) decode(d *decoder, path string, n *node) (any, bool) {
+	if n.kind != boolNode {
+		d.wrongType(path, t, n)
+		return nil, false
+	}
+	return n.b, true
 }
 
 // list is a list of item values. It needs at least one entry unless allowEmpty is set; noun

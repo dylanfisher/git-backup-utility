@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	gitdest "github.com/dylanfisher/git-backup-utility/internal/adapter/dest/git"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/command"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/env"
@@ -75,6 +76,8 @@ func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
 		switch set := d.Settings.(type) {
 		case config.LocalDestination:
 			dests = append(dests, local.New(d.Name, set.Path, g, clock.Real{}))
+		case config.GitDestination:
+			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, g, clock.Real{}))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}

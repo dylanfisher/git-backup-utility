@@ -46,8 +46,11 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 		Sources: []Source{{Name: "my-repos", Settings: ListSource{Repos: []string{
 			"https://github.com/you/project.git", "/home/u/code/notes",
 		}}}},
-		Destinations: []Destination{{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}}},
-		Concurrency:  4,
+		Destinations: []Destination{
+			{Name: "nas", Settings: GitDestination{URL: mustTemplate(t, "ssh://nas/volume1/backups/{host}/{owner}/{name}.git")}},
+			{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}},
+		},
+		Concurrency: 4,
 		Credentials: []Credential{
 			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
 			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},

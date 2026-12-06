@@ -127,3 +127,38 @@ func TestInitThenRun(t *testing.T) {
 	}
 	h.assertClonesTrunk(filepath.Join(h.dest, h.relPath(src.Dir)))
 }
+
+// A git destination with init creates its target on the first run, and after a branch is
+// deleted upstream the target keeps it only under an archive ref.
+func TestRunPushesToAGitDestination(t *testing.T) {
+	t.Parallel()
+	h := newHome(t)
+	src := h.newSource()
+	src.Git("branch", "feature")
+	feature := src.Git("rev-parse", "feature")
+	h.writeFile(h.config, []byte(`{
+  "sources": [{"kind": "list", "name": "mine", "repos": ["`+src.Dir+`"]}],
+  "destinations": [{"kind": "git", "name": "nas", "init": true,
+                    "url": "file://`+h.dest+`/{host}/{owner}/{name}.git"}],
+}`))
+	target := filepath.Join(h.dest, h.relPath(src.Dir))
+
+	for i := range 2 {
+		if i == 1 {
+			src.Git("branch", "--delete", "--force", "feature")
+		}
+		res := h.gbu("run")
+		if res.code != cli.ExitOK {
+			t.Fatalf("run %d: exit %d\nstdout:\n%s\nstderr:\n%s", i+1, res.code, res.stdout, res.stderr)
+		}
+	}
+
+	h.assertClonesTrunk(target)
+	if got := h.gitOut(target, "for-each-ref", "refs/heads/feature", "refs/gbu/incoming/"); got != "" {
+		t.Errorf("target still has %q", got)
+	}
+	refs := h.gitOut(target, "for-each-ref", "--format=%(refname) %(objectname)", "refs/gbu/archive/")
+	if !strings.HasSuffix(refs, "/refs/heads/feature "+feature) {
+		t.Errorf("target archive refs = %q, want refs/heads/feature at %s", refs, feature)
+	}
+}

@@ -11,6 +11,13 @@ import (
 // detached or missing.
 var ErrNoHEAD = errors.New("git: remote reports no default branch")
 
+const (
+	// atomic makes a fetch's or a push's ref updates one transaction. Fetch needs git 2.31;
+	// the minimum is 2.32.
+	atomic   = "--atomic"
+	lsRemote = "ls-remote"
+)
+
 // Fetch fetches the refspecs from remote, a URL or an absolute path, into the repository at
 // gitDir.
 // Only the refspecs are fetched: no tags are followed and FETCH_HEAD isn't written. With prune,
@@ -24,8 +31,7 @@ func (r *Runner) Fetch(ctx context.Context, gitDir, remote string, refspecs []st
 	if len(refspecs) == 0 {
 		return errors.New("git: fetch needs at least one refspec")
 	}
-	// --atomic needs git 2.31; the minimum is 2.32.
-	args := []string{"fetch", "--atomic", "--no-tags", "--no-write-fetch-head"}
+	args := []string{"fetch", atomic, "--no-tags", "--no-write-fetch-head"}
 	if prune {
 		args = append(args, "--prune")
 	}
@@ -42,7 +48,7 @@ func (r *Runner) DefaultBranch(ctx context.Context, remote string) (string, erro
 	if err := checkRemote(remote); err != nil {
 		return "", err
 	}
-	out, err := r.Run(ctx, Cmd{Args: []string{"ls-remote", "--symref", endOfOptions, remote, head}})
+	out, err := r.Run(ctx, Cmd{Args: []string{lsRemote, "--symref", endOfOptions, remote, head}})
 	if err != nil {
 		return "", err
 	}
@@ -170,7 +176,7 @@ func (r *Runner) RemoteRefs(ctx context.Context, remote string, opts RemoteRefsO
 	if err := checkRemote(remote); err != nil {
 		return nil, err
 	}
-	args := []string{"ls-remote", "--refs"}
+	args := []string{lsRemote, "--refs"}
 	if opts.InitBare {
 		if strings.ContainsRune(opts.HEAD, 0) {
 			return nil, fmt.Errorf("git: HEAD %q contains a NUL byte", opts.HEAD)
@@ -203,7 +209,7 @@ func (r *Runner) Push(ctx context.Context, gitDir, remote string, refspecs []str
 	if len(refspecs) == 0 {
 		return errors.New("git: push needs at least one refspec")
 	}
-	args := []string{"push", "--atomic", "--quiet", "--no-verify", "--no-follow-tags"}
+	args := []string{"push", atomic, "--quiet", "--no-verify", "--no-follow-tags"}
 	if prune {
 		args = append(args, "--prune")
 	}
@@ -213,5 +219,5 @@ func (r *Runner) Push(ctx context.Context, gitDir, remote string, refspecs []str
 	return err
 }
 
-// shellQuote returns s in single quotes for a POSIX shell, each ' written as '\''.
+// shellQuote returns s in single quotes for a POSIX shell, each ' written as '\”.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

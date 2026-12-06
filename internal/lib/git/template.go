@@ -15,9 +15,14 @@ const (
 	PlaceholderName  = "{name}"
 )
 
+const (
+	schemeSSH  = "ssh"
+	schemeFile = "file"
+)
+
 // templateSchemes are the URL schemes a RemoteTemplate may use. git:// is left out: it has no
 // authentication, so a push over it is either refused or open to anyone.
-var templateSchemes = []string{"ssh", "https", "http", "file"}
+var templateSchemes = []string{schemeSSH, "https", "http", schemeFile}
 
 // RemoteTemplate is a remote URL with placeholders for a repo's host, owner and name, such as
 // ssh://nas/backups/{owner}/{name}.git. Placeholders may appear only in the path, so a value
@@ -59,7 +64,7 @@ func ParseRemoteTemplate(s string) (RemoteTemplate, error) {
 		if SCPHost(s) == "" {
 			return t, fmt.Errorf("%q is a host:path with no host", s)
 		}
-		t.scheme = "ssh"
+		t.scheme = schemeSSH
 		pathStart = strings.IndexByte(s, ':') + 1
 	default:
 		return t, fmt.Errorf("%q is a local path; write it as a file:// URL", s)
@@ -100,6 +105,10 @@ func checkPlaceholders(s string, pathStart int) error {
 
 // Scheme returns the template's URL scheme in lower case, or "ssh" for a scp-style host:path.
 func (t RemoteTemplate) Scheme() string { return t.scheme }
+
+// CanInit reports whether RemoteRefsOptions.InitBare works for the template's remotes: over
+// ssh and for file://, where git starts a command on the remote side, and not over http.
+func (t RemoteTemplate) CanInit() bool { return t.scheme == schemeSSH || t.scheme == schemeFile }
 
 // String returns the template as written.
 func (t RemoteTemplate) String() string { return t.raw }

@@ -26,26 +26,29 @@ func TestParseRemoteTemplateAccepts(t *testing.T) {
 		if tmpl.Scheme() != scheme || tmpl.String() != in {
 			t.Errorf("ParseRemoteTemplate(%q) = scheme %q, string %q; want %q, the input", in, tmpl.Scheme(), tmpl.String(), scheme)
 		}
+		if want := scheme == "ssh" || scheme == "file"; tmpl.CanInit() != want {
+			t.Errorf("ParseRemoteTemplate(%q).CanInit() = %v, want %v", in, tmpl.CanInit(), want)
+		}
 	}
 }
 
 func TestParseRemoteTemplateRefuses(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"":                                 "empty",
-		"-oProxyCommand=x:{owner}/{name}":  "starts with -",
-		"/srv/backups/{owner}/{name}.git":  "local path",
-		"git://host/{owner}/{name}.git":    "scheme",
-		"ssh://nas/backups/{name}.git":     "{owner}",
-		"ssh://nas/backups/{owner}.git":    "{name}",
-		"ssh://{host}/{owner}/{name}.git":  "path",
-		"{host}:{owner}/{name}.git":        "path",
-		"ssh://nas":                        "no path",
-		":{owner}/{name}":                  "no host",
-		"ssh://nas/{owner}/{repo}.git":     "{repo}",
-		"ssh://nas/{owner}/{name}.git}":    "}",
-		"ssh://nas/{owner}/{name.git":      "{name.git",
-		"ssh://nas/{owner}/{name}\n.git":   "control character",
+		"":                                "empty",
+		"-oProxyCommand=x:{owner}/{name}": "starts with -",
+		"/srv/backups/{owner}/{name}.git": "local path",
+		"git://host/{owner}/{name}.git":   "scheme",
+		"ssh://nas/backups/{name}.git":    "{owner}",
+		"ssh://nas/backups/{owner}.git":   "{name}",
+		"ssh://{host}/{owner}/{name}.git": "path",
+		"{host}:{owner}/{name}.git":       "path",
+		"ssh://nas":                       "no path",
+		":{owner}/{name}":                 "no host",
+		"ssh://nas/{owner}/{repo}.git":    "{repo}",
+		"ssh://nas/{owner}/{name}.git}":   "}",
+		"ssh://nas/{owner}/{name.git":     "{name.git",
+		"ssh://nas/{owner}/{name}\n.git":  "control character",
 	} {
 		_, err := git.ParseRemoteTemplate(in)
 		if err == nil || !strings.Contains(err.Error(), want) {
