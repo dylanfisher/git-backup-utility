@@ -36,6 +36,13 @@ not TOML or YAML.
 - Each key is declared once in `internal/config`, with its name, type, default and description.
   `gbu init` writes a commented default file from that table, and the config reference in the
   docs is generated from it too.
+  - The reference is `docs/config.md`. A test in `internal/config` renders it from the table
+    and fails when the file differs, so the gate catches a key changed without the docs;
+    `go test ./internal/config -run TestConfigReferenceIsCurrent -update` rewrites it. The
+    renderer lives in the test, not in gbu: no command needs it, and the gate fails on code
+    that `main` can't reach. A `gbu` flag or a `go generate` program was rejected for the same
+    reason, and because the repo's other generated files (the launchd and systemd units) are
+    golden files under `-update` already.
   - The table is split into one file per feature or kind (`concurrency.go`, `source_list.go`,
     `dest_local.go`), each registering itself from `init`. A new kind adds one file; a new
     top-level key adds one file and one field to `Config`. Keys and kinds are listed in name
@@ -147,3 +154,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   ([0022](0022-stored-shapes.md)).
 - 2026-12-05: step 5b. The state records when each cache repo and each `local` copy was last
   repacked, and the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).
+- 2026-12-05: step 6b. Where the generated config reference lives, and how the gate keeps it
+  current.

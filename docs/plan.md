@@ -240,7 +240,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       so `gbu version` falls back to the module version from `debug.ReadBuildInfo`. The owner
       tags and publishes. Verify: the darwin/amd64 binary runs `gbu version` on mbp2015 (owner
       check).
-- [ ] **6b ∥ Docs.** README usage, a config reference generated from the key table (record 0006),
+- [x] **6b ∥ Docs.** `08d3fbf` README usage, a config reference generated from the key table (record 0006),
       recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token, a
       dead-man's-switch ping, and installing the unsigned macOS binary past Gatekeeper.
       Verify: a check step fails when the generated reference is out of date.
@@ -364,3 +364,8 @@ One line per entry, dated, newest last.
   pack or loose object, after refs and HEAD, only when the cache holds every object in it and only
   names gbu writes; the pack goes before its `.idx`, and verify flags a leftover `.idx` until the
   next update.
+- 2026-12-05: 6b merged after the orchestrator's read: `docs/config.md` is generated from the key
+  table by a golden-file test (`go test ./internal/config -run TestConfigReferenceIsCurrent
+  -update`), `docs/recipes.md` holds the seven recipes, and the README covers usage and release
+  binaries. Facts the builder couldn't confirm from code are owner checks (Gatekeeper on current
+  macOS, B2 lifecycle naming, Gitea push-to-create, Actions versions).
