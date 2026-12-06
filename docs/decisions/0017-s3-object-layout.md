@@ -1,0 +1,72 @@
+# 0017. How the `s3` destination lays out, updates and moves a repo
+
+- **Date:** 2026-12-05
+- **Status:** accepted
+
+## Context
+
+[0005](0005-destination-kinds.md) says what `s3` holds: the cache's bare-repo files, new packs
+only, one generated `packed-refs` and `HEAD` written last, and a rename copied server-side with
+the old prefix removed once the copy is complete. [0008](0008-s3-via-aws-sdk-go-v2.md) says how
+it talks to the store. Step 4b had to settle which files go up, in what order, what happens to
+old objects, and how a rename stopped partway recovers.
+
+## Decision
+
+- **Layout.** A repo lives under `<prefix>/<host>/<owner>/<name>.git/`, the path
+  [0004](0004-run-and-mirror-cache.md) gives it, below the optional `prefix`. It holds
+  `objects/pack/pack-*.pack` and `.idx`, any loose objects as `objects/xx/…`, `packed-refs` and
+  `HEAD`. Nothing else: no `config` (git reads a repo without one), no `.rev` or `.bitmap`
+  (git works without them), no `refs/` folder, since a bucket has no empty folders. A
+  downloaded prefix becomes a repo once `refs/` is created in it; restore (plan step 4c)
+  does that.
+- **Update order.** Loose objects and packs first, each pack's `.idx` only after its `.pack`,
+  then `packed-refs`, then `HEAD`. An object already in the bucket with the same size is
+  skipped: pack and loose object names are hashes of their content. A pack whose `.idx` the
+  cache doesn't have yet is one git is still writing, and is skipped. `packed-refs` and `HEAD`
+  are written only when their content changed.
+- **Refs.** `packed-refs` is sorted by name with the `sorted` trait and no peeled lines. It
+  holds every ref of the cache but the staging refs, plus the archive refs the bucket holds and
+  the cache lacks, plus an archive ref for each branch or tag of the bucket's that the update
+  moves or deletes without keeping the old commit, decided by `core.PlanTarget` as for the
+  `git` kind. Its old commits stay reachable because the update never deletes an object. An
+  archive ref the bucket holds at another commit fails the update before anything is written.
+  `HEAD` is the cache's `HEAD` file, copied as it is.
+- **No deletion during an update.** Old packs after a repack, and objects no ref reaches, stay.
+  Deleting them belongs to plan step 5b, which must keep every object an archive ref in the
+  bucket reaches, including ones only the bucket has after the cache was rebuilt.
+- **Large files** go up as multipart uploads of 64 MiB parts, each part read from its own
+  section of the file. A failed part or completion aborts the upload, so no partial object
+  appears under the pack's name. A run killed outright leaves its parts in the bucket until a
+  lifecycle rule removes them.
+- **Rename.** A prefix holds a copy when it has `packed-refs`. A rename copies every object of
+  the old prefix with CopyObject, `packed-refs` then `HEAD` last, then deletes the old prefix,
+  `HEAD` and `packed-refs` first, one DeleteObject each. Stopped while copying, the old prefix
+  is whole and the new one has objects but no `packed-refs`; the next rename copies over them.
+  Stopped while deleting, the new prefix is whole and the old one has objects but no refs; the
+  next rename finishes the delete. Nothing at the old prefix, or objects without
+  `packed-refs` at both, is `fs.ErrNotExist`; a new prefix with `packed-refs` already is
+  `fs.ErrExist`, and nothing changes.
+- **Credentials** are resolved once, on the first request, so a missing credential fails the
+  update with its own name before any request is sent. Only the default chain reads the SDK's
+  environment variables and `~/.aws` files.
+
+## Alternatives considered
+
+- **Refusing any object under the new prefix (`fs.ErrExist`)** — rejected: a copy stopped
+  partway would block the rename forever, since every later run would find its objects.
+- **Deleting the old prefix's objects before its refs** — rejected: a delete stopped partway
+  would leave refs pointing at objects that are gone, and the prefix would still look like a
+  copy, so the next rename would refuse with `fs.ErrExist`.
+- **DeleteObjects in batches** — rejected for now: the call needs a checksum header, which is
+  where S3-compatible stores differ ([0008](0008-s3-via-aws-sdk-go-v2.md)). A repo has few
+  objects, since the cache stores each fetch as one pack.
+- **Uploading `config`, `.rev` and `.bitmap`** — rejected: git doesn't need them, and fewer
+  objects make an update and a rename cheaper.
+
+## Consequences
+
+The bucket grows with every repack of the cache until step 5b. CopyObject copies at most 5 GB,
+so renaming a repo with a larger pack fails, with the old prefix left whole; UploadPartCopy
+would lift that if it ever matters. The checksum setting and a rename still need a real AWS
+bucket and a B2 or MinIO one, as an owner check.

@@ -1,7 +1,7 @@
 # 0005. Three destination kinds: local, git and S3
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by `0017-s3-object-layout.md` (the `s3` layout, update order and rename)
 
 ## Context
 
@@ -167,3 +167,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   restore checks out, `https` waiting on 2c, and the rename hooks.
 - 2026-12-05: step 4a review. `http://` targets are refused; the archive refspecs go in
   batches; a nested group's owner is refused for the `git` kind.
+- 2026-12-05: step 4b. The `s3` kind's object layout, update order, archive refs, multipart
+  uploads and how a stopped rename recovers are in [0017](0017-s3-object-layout.md).
