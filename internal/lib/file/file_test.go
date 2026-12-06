@@ -54,6 +54,8 @@ func TestReadJSONRefusesWhatDoesNotMatch(t *testing.T) {
 		"unknown key":   `{"a": "x", "b": 1}`,
 		"wrong type":    `{"a": 1}`,
 		"trailing data": `{"a": "x"} {}`,
+		"trailing }":    `{"a": "x"}}`,
+		"trailing ]":    `{"a": "x"}]`,
 		"truncated":     `{"a": "x"`,
 	} {
 		t.Run(name, func(t *testing.T) {

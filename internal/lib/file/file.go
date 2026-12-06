@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,7 +26,9 @@ func ReadJSON(path string, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if dec.More() {
+	// More misses a stray } or ], so a second Decode must find the end of the input.
+	var rest json.RawMessage
+	if err := dec.Decode(&rest); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%s: data after the JSON value", path)
 	}
 	return nil
