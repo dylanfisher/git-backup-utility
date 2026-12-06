@@ -1,7 +1,7 @@
 # 0009. The CLI: three commands, four exit codes, the summary on stdout and the log on stderr
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0020](0020-restore.md) (`gbu restore`)
 
 ## Context
 
@@ -17,7 +17,9 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 **Commands.** `gbu init [--config <path>]`, `gbu run [--dry-run] [--config <path>]`,
 `gbu schedule install|remove|status [--config <path>]` ([0012](0012-schedules.md)),
 `gbu auth set <name> --from-command "<command>"` and `gbu auth remove <name>`
-([0003](0003-credential-sources.md)), `gbu status [--config <path>]`, and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+([0003](0003-credential-sources.md)), `gbu status [--config <path>]`,
+`gbu restore <repo> (--to <path> | --before <date>) [--from <destination>] [--config <path>]`
+([0020](0020-restore.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
 
@@ -167,3 +169,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3d. After a run, `gbu run` starts the `on_success` or `on_failure` hook
   ([0019](0019-run-hooks.md)). Its output goes to stderr with the log, and it never changes the
   exit code.
+- 2026-12-05: step 4c. A seventh command, `gbu restore`, which makes a checked-out repo from
+  one destination or lists a repo's archive refs before a date, and exits 1 when the restore
+  is refused, fails or lacks LFS objects ([0020](0020-restore.md)).
