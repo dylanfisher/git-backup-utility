@@ -83,8 +83,10 @@ func (rt *restoreTest) backUp(t *testing.T, name string, repo ...core.Repo) {
 	}
 }
 
+// writeState writes s as the state file, at this gbu's state version.
 func (rt *restoreTest) writeState(t *testing.T, s core.State) {
 	t.Helper()
+	s.Version = core.StateVersion
 	if err := file.WriteJSON(filepath.Join(rt.dir, "state", "gbu", StateFile), s); err != nil {
 		t.Fatal(err)
 	}
