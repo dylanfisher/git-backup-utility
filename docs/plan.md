@@ -128,7 +128,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       write (if GitHub doesn't expose that reliably for fine-grained tokens, amend 0003 with what
       can be detected); a warning when the token expires within 14 days, from the expiry header
       GitHub sends; and a 401 reported as "token rejected or expired", naming the credential.
-- [ ] **2c Authenticated git** (after 2a). Pass the token to git through a credential helper and
+- [x] `24f8715` **2c Authenticated git** (after 2a). Pass the token to git through a credential helper and
       the child's environment, with the helper list reset first. Records: 0007. Verify: after a
       fetch through a local smart-HTTP test server that requires auth, the token is in no
       `.git/config`, URL or argument list, and a helper named in a stand-in global config is
@@ -316,3 +316,6 @@ One line per entry, dated, newest last.
   overlapped (20 runs failed reliably before, 1000 passed after). Product code was not at fault.
 - 2026-12-05: 4a merged after review (PASS); fixed from it: archive refspecs now go in batches of
   500 so a rebuilt cache can't overflow the argument limit, and `http://` targets are refused.
+- 2026-12-05: 2c merged after security review (PASS); fixed from it: a host holding `=` or `*`
+  could inject a credential helper, plain http now carries a token only to loopback, and errors
+  drop userinfo. 2c also gave the `git` destination an optional `credential` for https pushes.

@@ -32,16 +32,23 @@ var version = "dev"
 
 func main() {
 	ctx, stop := cli.SignalContext()
-	code := run(ctx, os.Args[1:], config.OSEnv(), os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], config.OSEnv(), githubCom, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }
 
+// githubCom is where github sources list repos and fetch them from.
+var githubCom = githubHosts{api: github.APIURL, git: github.GitHost}
+
+// githubHosts are a github source's API root and the host its repos' clone URLs must be on.
+// Tests point them at local servers.
+type githubHosts struct{ api, git string }
+
 // run executes one gbu invocation and returns its exit code, so tests can drive it without a
-// process, in a temporary home.
-func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.Writer) int {
+// process, in a temporary home, with github sources at gh.
+func run(ctx context.Context, args []string, env config.Env, gh githubHosts, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
-		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
+		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: gh.build,
 		Scheduler: scheduler, Executable: os.Executable,
 		Credentials: credentials,
 	})
@@ -67,9 +74,10 @@ func credentials(cfg config.Config, e config.Env) *core.Credentials {
 	return core.NewCredentials(srcs)
 }
 
-// build makes one adapter per configured source and destination. A settings type with no case
-// here is a kind added to config without its adapter, a programming error.
-func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
+// build makes one adapter per configured source and destination, github sources at gh's
+// hosts. A settings type with no case here is a kind added to config without its adapter, a
+// programming error.
+func (gh githubHosts) build(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination) {
 	var sources []core.Source
 	for _, s := range cfg.Sources {
 		switch set := s.Settings.(type) {
@@ -77,9 +85,9 @@ func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, [
 			sources = append(sources, github.New(github.Options{
 				Name:         s.Name,
 				Credential:   set.Credential,
-				Token:        unresolved(set.Credential),
-				APIURL:       github.APIURL,
-				GitHost:      github.GitHost,
+				Token:        token(creds, set.Credential),
+				APIURL:       gh.api,
+				GitHost:      gh.git,
 				Client:       github.NewHTTPClient(apiTimeout),
 				Clock:        clock.Real{},
 				Log:          log,
@@ -104,7 +112,11 @@ func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, [
 		case config.LocalDestination:
 			dests = append(dests, local.New(d.Name, set.Path, g, clock.Real{}))
 		case config.GitDestination:
-			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, g, clock.Real{}))
+			var auth core.Auth
+			if set.Credential != "" {
+				auth = core.Auth{Credential: set.Credential, Username: set.Username}
+			}
+			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, auth, creds, g, clock.Real{}))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}
@@ -130,10 +142,10 @@ func scheduler(name, home string) core.Scheduler {
 // instead of blocking every scheduled run after it.
 const apiTimeout = 5 * time.Minute
 
-// unresolved returns a token getter that fails: build doesn't receive the credential
-// resolver, so a github source fails its listing with an error that names the credential.
-func unresolved(name string) func(context.Context) (string, error) {
-	return func(context.Context) (string, error) {
-		return "", fmt.Errorf("credential %q isn't passed to github sources yet", name)
+// token returns a token getter that resolves the credential called name.
+func token(creds *core.Credentials, name string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		s, err := creds.Resolve(ctx, name)
+		return s.Reveal(), err
 	}
 }

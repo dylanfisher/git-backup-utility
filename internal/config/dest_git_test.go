@@ -48,6 +48,29 @@ func TestParseGitDestination(t *testing.T) {
 	}
 }
 
+// An https destination may name a credential for its pushes, with a username that defaults to
+// the one GitHub's docs use for a token.
+func TestParseGitDestinationCredential(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		dest, credential, username string
+	}{
+		{`{"kind": "git", "name": "g", "url": "https://gitea.lan/b/{owner}/{name}.git", "credential": "gitea"}`, "gitea", "x-access-token"},
+		{`{"kind": "git", "name": "g", "url": "https://gitea.lan/b/{owner}/{name}.git", "credential": "gitea", "username": "backup"}`, "gitea", "backup"},
+		{`{"kind": "git", "name": "g", "url": "https://gitea.lan/b/{owner}/{name}.git"}`, "", "x-access-token"},
+	} {
+		cfg, err := parse("c.json", []byte(gitDestSrc(tt.dest)), testHome)
+		if err != nil {
+			t.Errorf("%s: parse: %v", tt.dest, err)
+			continue
+		}
+		got, ok := cfg.Destinations[0].Settings.(GitDestination)
+		if !ok || got.Credential != tt.credential || got.Username != tt.username {
+			t.Errorf("%s: settings = %+v, want credential %q, username %q", tt.dest, cfg.Destinations[0].Settings, tt.credential, tt.username)
+		}
+	}
+}
+
 func TestParseGitDestinationErrors(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ dest, want string }{
@@ -59,6 +82,8 @@ func TestParseGitDestinationErrors(t *testing.T) {
 		{`{"kind": "git", "name": "g", "url": "ssh://nas/{owner}/{name}", "init": "yes"}`, "init: want true or false, got a string"},
 		{`{"kind": "git", "name": "g", "url": "https://h/{owner}/{name}", "init": true}`, `"init" needs an ssh:// or host:path url`},
 		{`{"kind": "git", "name": "g", "url": "http://h/{owner}/{name}"}`, "the scheme must be one of ssh, https, file"},
+		{`{"kind": "git", "name": "g", "url": "ssh://nas/{owner}/{name}", "credential": "c"}`, `"credential" needs an https:// url`},
+		{`{"kind": "git", "name": "g", "url": "https://h/{owner}/{name}", "credential": ""}`, "credential"},
 	} {
 		_, err := parse("c.json", []byte(gitDestSrc(tt.dest)), testHome)
 		var errs Errors

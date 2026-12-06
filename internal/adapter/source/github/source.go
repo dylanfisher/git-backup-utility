@@ -25,6 +25,10 @@ const APIURL = "https://api.github.com"
 // GitHost is the host github.com's API gives clone URLs on.
 const GitHost = "github.com"
 
+// tokenUser is the username git sends with the token. GitHub ignores it for a token, but git
+// needs one, and this is the name GitHub's docs use.
+const tokenUser = "x-access-token"
+
 // Options configures a Source. Every field is required unless its comment says otherwise.
 type Options struct {
 	// Name is the source's name from the config.
@@ -132,7 +136,7 @@ func (s *Source) List(ctx context.Context) ([]core.Repo, error) {
 			if !keep {
 				continue
 			}
-			got, err := s.repos(r)
+			got, err := s.repos(r, c.api.Scheme)
 			if err != nil {
 				errs = append(errs, err)
 				continue
@@ -191,11 +195,14 @@ func (s *Source) matchAny(patterns []string, full string) (bool, error) {
 // repos returns r as a core.Repo, followed by its wiki when one is kept. The host comes from
 // the clone URL, so the cache folder is <host>/<owner>/<name>.git as record 0004 names it.
 // The ID is GitHub's repo ID, which survives a rename, with the host in front so two hosts'
-// IDs can't meet. A clone URL on a host other than GitHost is refused, because the token goes
-// to that host when the repo is fetched, and an API response must not choose where.
-func (s *Source) repos(r apiRepo) ([]core.Repo, error) {
+// IDs can't meet. Every repo names the source's credential in Auth, so the token goes to the
+// clone URL's host when the repo is fetched, and an API response must not choose where: a
+// clone URL on a host other than GitHost is refused, and so is one on plain http unless the
+// API itself is, apiScheme being the API URL's scheme, as only a test's is.
+func (s *Source) repos(r apiRepo, apiScheme string) ([]core.Repo, error) {
 	u, err := url.Parse(r.CloneURL)
-	if err != nil || u.Scheme != schemeHTTPS && u.Scheme != "http" || u.Host == "" || u.User != nil ||
+	plainOK := u != nil && u.Scheme == schemeHTTP && apiScheme == schemeHTTP
+	if err != nil || u.Scheme != schemeHTTPS && !plainOK || u.Host == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !strings.HasSuffix(u.Path, ".git") {
 		return nil, fmt.Errorf("github source %s: repo %s/%s: clone URL %q isn't an https URL ending in .git",
 			s.opts.Name, r.Owner.Login, r.Name, r.CloneURL)
@@ -215,6 +222,7 @@ func (s *Source) repos(r apiRepo) ([]core.Repo, error) {
 		Fork:          r.Fork,
 		Archived:      r.Archived,
 		Private:       r.Private,
+		Auth:          core.Auth{Credential: s.opts.Credential, Username: tokenUser},
 	}
 	out := []core.Repo{repo}
 	if s.opts.Wikis && r.HasWiki {
@@ -233,6 +241,7 @@ func (s *Source) repos(r apiRepo) ([]core.Repo, error) {
 			Archived: r.Archived,
 			Private:  r.Private,
 			Optional: true,
+			Auth:     repo.Auth,
 		})
 	}
 	return out, nil
