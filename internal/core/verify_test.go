@@ -200,3 +200,34 @@ func TestVerifyStopsWhenCanceled(t *testing.T) {
 		t.Errorf("report = %+v, want canceled with no repo checked", r)
 	}
 }
+
+// cancelingVerifier cancels the verify's context while it checks a repo, as a signal can.
+type cancelingVerifier struct {
+	*coretest.Destination
+	cancel context.CancelFunc
+}
+
+func (v cancelingVerifier) Verify(context.Context, core.Repo, string) error {
+	v.cancel()
+	return context.Canceled
+}
+
+// A cancel in the middle of the last repo marks the report canceled and drops that repo's
+// partial result, so a check that didn't finish never reads as done.
+func TestVerifyCanceledMidRepo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.up.Commit("one")
+	f.run()
+	st, err := core.ReadState(f.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d := cancelingVerifier{Destination: coretest.NewDestination("d"), cancel: cancel}
+	r := core.Verify(ctx, core.VerifyOptions{Git: f.git, CacheRoot: f.root, State: st, Destinations: []core.Destination{d}})
+	if !r.Canceled || len(r.Repos) != 0 {
+		t.Errorf("report = %+v, want canceled with no repo", r)
+	}
+}

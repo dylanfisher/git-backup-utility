@@ -119,7 +119,8 @@ func (r VerifyReport) Failed() bool {
 // then its copy at each destination with Verifier.Verify, at the place the state says that
 // destination keeps it, or at the repo's own place when it has none yet. An optional repo
 // that didn't exist upstream (StatusAbsent) has no copies and is left out. A destination
-// that isn't a Verifier fails each repo. Repos are checked one at a time, and it writes
+// that isn't a Verifier fails each repo. A repo whose check the context cut short is left
+// out, and the report marked canceled. Repos are checked one at a time, and it writes
 // nothing.
 func Verify(ctx context.Context, opts VerifyOptions) VerifyReport {
 	log := opts.Log
@@ -139,6 +140,11 @@ func Verify(ctx context.Context, opts VerifyOptions) VerifyReport {
 			break
 		}
 		c := verifyRepo(ctx, opts, rs)
+		if ctx.Err() != nil {
+			// A check cut short says nothing about the copy, so it isn't reported.
+			report.Canceled = true
+			break
+		}
 		log.Info("verified", "repo", c.Label)
 		report.Repos = append(report.Repos, c)
 	}
