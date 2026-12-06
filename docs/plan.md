@@ -312,3 +312,5 @@ One line per entry, dated, newest last.
 - 2026-12-05: 3b merged after review (PASS); fixed from it: a control character in a path could add
   a crontab entry or unit directive, and `schedule status` blamed the config for a shell's PATH.
   Follow-up for 3c: the `command` credential source runs `os/exec` itself, not `lib/command`.
+- 2026-12-05: fixed the `gatedDest` panic: the test helper closed its channel twice when updates
+  overlapped (20 runs failed reliably before, 1000 passed after). Product code was not at fault.

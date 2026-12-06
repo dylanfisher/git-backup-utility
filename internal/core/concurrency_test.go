@@ -19,7 +19,7 @@ import (
 // gatedDest holds every Update until open is closed, and records how many were held at once.
 type gatedDest struct {
 	n    int           // full is closed when n updates are held at once
-	full chan struct{} // closed once n are held
+	full chan struct{} // closed the first time n are held
 	open chan struct{} // closed by the test to let every update finish
 
 	mu       sync.Mutex
@@ -36,10 +36,12 @@ func (d *gatedDest) Name() string { return "gated" }
 func (d *gatedDest) Update(ctx context.Context, _ core.Repo, _ string) error {
 	d.mu.Lock()
 	d.inFlight++
-	d.most = max(d.most, d.inFlight)
-	if d.inFlight == d.n {
+	// Only the first time: once open is closed, later updates can still overlap and bring
+	// inFlight back to n.
+	if d.inFlight == d.n && d.most < d.n {
 		close(d.full)
 	}
+	d.most = max(d.most, d.inFlight)
 	d.mu.Unlock()
 	select {
 	case <-d.open:
