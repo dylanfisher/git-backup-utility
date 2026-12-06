@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/file"
@@ -40,6 +41,9 @@ type RunOptions struct {
 	// Concurrency is how many repos are fetched and sent to destinations at once. The config
 	// limits it to 1–64; Run refuses less than 1.
 	Concurrency int
+	// RepackInterval is how often each cache repo, and each copy at a destination that is a
+	// Repacker, is repacked (record 0004). It must be positive.
+	RepackInterval time.Duration
 	// Clock dates the archive refs and the summary.
 	Clock clock.Clock
 	// Log receives a line per repo and per failure. A repo is named by its folder,
@@ -105,6 +109,7 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 	}
 	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock, creds: opts.Credentials}}
 	kept, stuck, moveSaveErr := w.relocate(ctx, st, s.Repos, queue)
+	st.markRepacks(s.Repos, kept, s.Started, opts.RepackInterval)
 	w.runAll(ctx, s.Repos, kept)
 	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
 	s.Finished = opts.Clock.Now()
@@ -128,6 +133,8 @@ func (o RunOptions) check() error {
 		return errors.New("run: lock path and state path are required")
 	case o.Concurrency < 1:
 		return fmt.Errorf("run: concurrency must be at least 1, got %d", o.Concurrency)
+	case o.RepackInterval <= 0:
+		return fmt.Errorf("run: repack interval must be positive, got %v", o.RepackInterval)
 	}
 	return nil
 }
@@ -276,6 +283,18 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	case noLFS:
 		log.Warn("the repo uses Git LFS but git-lfs isn't installed, so its LFS objects aren't backed up")
 	}
+	// Before the destinations, so they take the new pack in this run, and s3 can delete the
+	// packs it replaced. A failed repack leaves the old packs whole, so the destinations are
+	// still updated.
+	if res.repack {
+		if err := w.opts.Git.Repack(ctx, res.CachePath); err != nil {
+			res.Status, res.Err = StatusFailed, errors.Join(res.Err, fmt.Errorf("repack the cache: %w", err))
+			log.Error("repack the cache", "err", logLine(err))
+		} else {
+			res.repacked = true
+			log.Info("repacked the cache")
+		}
+	}
 	for i, d := range w.opts.Destinations {
 		if ctx.Err() != nil {
 			return
@@ -288,6 +307,14 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 			dr.Status, dr.Err = StatusFailed, err
 			log.Error("update destination", "destination", d.Name(), "err", logLine(err))
 			continue
+		}
+		if rp, ok := d.(Repacker); ok && dr.repack {
+			if err := rp.Repack(ctx, repo); err != nil {
+				dr.Status, dr.Err = StatusFailed, fmt.Errorf("repack: %w", err)
+				log.Error("repack at destination", "destination", d.Name(), "err", logLine(err))
+				continue
+			}
+			dr.repacked = true
 		}
 		dr.Status = StatusOK
 	}

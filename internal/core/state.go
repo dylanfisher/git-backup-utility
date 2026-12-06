@@ -89,6 +89,9 @@ type RepoState struct {
 	// It doesn't say the repo was deleted upstream: a source's filters (owners, globs, forks,
 	// archived, private) drop repos too. The backup is kept either way (record 0004).
 	UnlistedSince time.Time `json:"unlisted_since,omitzero"`
+	// LastRepack is when the run that last repacked the cache repo started; zero before the
+	// first repack (record 0004).
+	LastRepack time.Time `json:"last_repack,omitzero"`
 	// Destinations maps a destination's name to the repo's copy there.
 	Destinations map[string]*DestState `json:"destinations,omitempty"`
 }
@@ -100,6 +103,9 @@ type DestState struct {
 	Place
 	// Result is the last update. A run that skipped it leaves it as it was.
 	Result Result `json:"result"`
+	// LastRepack is when the run that last repacked the copy started, at a destination that
+	// is a Repacker; zero before the first repack.
+	LastRepack time.Time `json:"last_repack,omitzero"`
 }
 
 // Result is the outcome of one step, as of the run that last did it.
@@ -218,7 +224,7 @@ func (st *State) record(s Summary, queued []int, stuck map[string]bool) {
 			run.Refused = append(run.Refused, RefusedRepo{Repo: r.Repo.Label(), Error: errText(r.Err)})
 			continue
 		}
-		st.recordRepo(key, r, stuck[key], s.Finished)
+		st.recordRepo(key, r, stuck[key], s.Started, s.Finished)
 	}
 	complete := map[string]bool{}
 	for _, src := range s.Sources {
@@ -241,8 +247,9 @@ func (st *State) record(s Summary, queued []int, stuck map[string]bool) {
 
 // recordRepo writes one backed-up repo's outcome. A step the run skipped keeps its last
 // result. The cache place follows the listing unless stuck; a destination's place follows it
-// once the run tried an update there, since the update may have written there.
-func (st *State) recordRepo(key string, r RepoResult, stuck bool, at time.Time) {
+// once the run tried an update there, since the update may have written there. A repack is
+// dated by started, the time the next run compares with its own start (markRepacks).
+func (st *State) recordRepo(key string, r RepoResult, stuck bool, started, at time.Time) {
 	e := st.Repos[key]
 	if e == nil {
 		e = &RepoState{Place: placeOf(r.Repo)}
@@ -254,6 +261,9 @@ func (st *State) recordRepo(key string, r RepoResult, stuck bool, at time.Time) 
 	}
 	if r.Status != StatusSkipped {
 		e.Result = Result{Status: r.Status, Error: errText(r.Err), At: at}
+	}
+	if r.repacked {
+		e.LastRepack = started
 	}
 	for _, d := range r.Destinations {
 		if d.Status == StatusSkipped {
@@ -274,6 +284,40 @@ func (st *State) recordRepo(key string, r RepoResult, stuck bool, at time.Time) 
 			ds.Place = placeOf(r.Repo)
 		}
 		ds.Result = Result{Status: d.Status, Error: errText(d.Err), At: at}
+		if d.repacked {
+			ds.LastRepack = started
+		}
+	}
+}
+
+// repackSlack is how much earlier than a whole interval after the last repack a run may
+// repack again, so a schedule that starts a few minutes early on some days doesn't put a
+// weekly repack off to the eighth day.
+const repackSlack = time.Hour
+
+// markRepacks marks each queued repo of repos whose cache repo is due for a repack at now,
+// and each of its destinations whose copy is: never repacked, or last repacked at least
+// interval, less repackSlack, before now. A repo the state doesn't know yet is due, which
+// on its first fetch costs nothing, since a single pack is already as small as it gets.
+func (st *State) markRepacks(repos []RepoResult, queued []int, now time.Time, interval time.Duration) {
+	due := func(last time.Time) bool { return last.IsZero() || !now.Before(last.Add(interval-repackSlack)) }
+	for _, i := range queued {
+		r := &repos[i]
+		var e *RepoState
+		if key, err := r.Repo.Key(); err == nil {
+			e = st.Repos[key]
+		}
+		if e == nil {
+			e = &RepoState{}
+		}
+		r.repack = due(e.LastRepack)
+		for d := range r.Destinations {
+			var last time.Time
+			if ds := e.Destinations[r.Destinations[d].Name]; ds != nil {
+				last = ds.LastRepack
+			}
+			r.Destinations[d].repack = due(last)
+		}
 	}
 }
 

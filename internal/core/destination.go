@@ -32,3 +32,12 @@ type Renamer interface {
 	// an error must leave a whole copy at one place or the other.
 	Rename(ctx context.Context, from, to Repo) (left string, err error)
 }
+
+// Repacker is a Destination whose copies are git repos that git never repacks on its own,
+// such as local's (record 0005). After a run updates a repo there, it calls Repack when the
+// copy at that destination is due, on the same interval as the cache (record 0004).
+type Repacker interface {
+	// Repack combines the packs of repo's copy the way git.Runner.Repack does, keeping every
+	// object. An error fails the repo at this destination, and the next run tries again.
+	Repack(ctx context.Context, repo Repo) error
+}

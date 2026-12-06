@@ -21,9 +21,17 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     says how a `list` repo is named). gbu creates the folders below the root one level at a
     time, never the root, and runs `git init --bare` on every update: that leaves an existing
     repo's refs alone and repairs one whose first init was interrupted. Each repo uses the
-    `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`, so
-    git never repacks a copy on a slow share in the middle of a run, and
-    `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose objects.
+    `files` ref format, so any git gbu supports can read a restored copy, with `gc.auto=0`
+    and `maintenance.auto=false`, so git never repacks a copy on a slow share in the middle
+    of a run, and `fetch.unpackLimit=1`, so a fetch writes one pack instead of many loose
+    objects.
+  - So each update adds a pack, and nothing else would ever combine them: git's own gc and
+    maintenance are off. The run therefore repacks each copy after its update with the
+    cache's `git repack --geometric=2 -d`, on the cache's interval, tracked per destination
+    in the state (`core.Repacker`, [0004](0004-run-and-mirror-cache.md)). A geometric repack
+    rewrites mostly the small recent packs, so a share sees about one run's worth of writes.
+    A failed repack fails the repo at that destination and is tried again on the next run;
+    the copy stays whole, since git writes the new pack before deleting the old ones.
   - An update runs two fetches. The first adds the cache's new `refs/gbu/archive/*` refs,
     without `+` and without `--prune`. Archive refs are only ever added at a destination, so
     when the cache is lost and rebuilt (a new machine, a deleted data folder) and starts with
@@ -201,3 +209,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   uploads and how a stopped rename recovers are in [0017](0017-s3-object-layout.md).
 - 2026-12-05: step 5c. `local` and `git` carry the cache's LFS objects, after the refs
   ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.
+- 2026-12-05: step 5b. `local` copies also turn off `maintenance.auto`, and the run repacks
+  them on the cache's interval (`core.Repacker`).

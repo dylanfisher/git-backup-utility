@@ -91,8 +91,10 @@ not TOML or YAML.
     refused for a bad name or a clash), when the last run that didn't fail finished, and per
     repo: its key (`id:<ID>`, or `path:<host>/<owner>/<name>.git` for a repo with no ID), its
     cache folder relative to the cache root, the sources that last listed it, its last fetch
-    result, since when its sources no longer list it (`unlisted_since`), and per destination
-    that has held it, its place relative to the destination's root and its last update result.
+    result, since when its sources no longer list it (`unlisted_since`), when its cache was
+    last repacked (`last_repack`, [0004](0004-run-and-mirror-cache.md)), and per destination
+    that has held it, its place relative to the destination's root, its last update result
+    and, at `local`, when its copy was last repacked.
     A step a run skipped keeps its last result.
     Places are relative, so moving the data folder starts new caches rather than moving them.
   - A file that doesn't decode into that shape (bad JSON, an unknown key, a place that makes
@@ -136,3 +138,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   that doesn't match or can't be read. Review: written after each rename move too, and
   `unlisted_since` instead of a gone-upstream mark.
 - 2026-12-05: step 3d. The `on_success` and `on_failure` keys ([0019](0019-run-hooks.md)).
+- 2026-12-05: step 5b. The state records when each cache repo and each `local` copy was last
+  repacked, for the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).

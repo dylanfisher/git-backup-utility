@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Config is a config file that passed validation.
@@ -21,6 +22,9 @@ type Config struct {
 	Destinations []Destination
 	// Concurrency is how many repos a run fetches at the same time. It is at least 1.
 	Concurrency int
+	// RepackInterval is how often a run repacks each cache repo and each local copy, from
+	// "repack_days". It is a whole number of days, at least one.
+	RepackInterval time.Duration
 	// Schedule is when and how "gbu schedule install" has the OS run the backup.
 	Schedule Schedule
 	// Credentials lists where secrets come from, in file order. It may be empty.

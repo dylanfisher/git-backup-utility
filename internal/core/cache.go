@@ -28,11 +28,15 @@ var stagingRefspecs = []string{
 	"+" + refsTags + "*:" + stagedTags + "*",
 }
 
-// cacheInit creates a cache repo as record 0004 asks: no automatic gc, every fetch lands as one
-// pack file, and the files ref format.
+// cacheInit creates a cache repo as record 0004 asks: no automatic gc or maintenance, every
+// fetch lands as one pack file, and the files ref format. gc.auto=0 alone isn't enough: newer
+// gits run `git maintenance run --auto` after a fetch, which repacks whatever gc.auto says.
+// The run repacks on its own interval instead.
 var cacheInit = git.InitOptions{
 	RefFormat: "files",
-	Config:    []git.Setting{{Key: "gc.auto", Value: "0"}, {Key: "fetch.unpackLimit", Value: "1"}},
+	Config: []git.Setting{
+		{Key: "gc.auto", Value: "0"}, {Key: "maintenance.auto", Value: "false"}, {Key: "fetch.unpackLimit", Value: "1"},
+	},
 }
 
 // cache fills the mirror cache: one bare repo per backed-up repo (record 0004). It is
