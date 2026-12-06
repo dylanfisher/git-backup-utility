@@ -101,3 +101,29 @@ func TestUpdateRefusesASymlinkInTheLFSStore(t *testing.T) {
 		t.Errorf("Update() = %v, want an LFS error", err)
 	}
 }
+
+// A rename moves the copy's LFS objects with it, so the copy at the new place has them.
+func TestRenameMovesLFSObjects(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	root := t.TempDir()
+	d := local.New("disk", root, f.r, f.clk)
+	putLFSObject(t, f.cache, oidA, "object a")
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	to := f.repo
+	to.Name = "renamed"
+
+	if _, err := d.Rename(t.Context(), f.repo, to); err != nil {
+		t.Fatal(err)
+	}
+
+	moved := filepath.Join(root, "example.com", "me", "renamed.git")
+	if got, err := os.ReadFile(lfsObject(moved, oidA)); err != nil || string(got) != "object a" {
+		t.Errorf("object at the new place = %q, %v; want %q", got, err, "object a")
+	}
+	if _, err := os.Stat(filepath.Join(root, "example.com", "me", "proj.git")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("old copy: %v, want it gone", err)
+	}
+}
