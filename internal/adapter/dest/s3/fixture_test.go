@@ -61,7 +61,7 @@ func (f *fixture) rebuild(t *testing.T) {
 	if err := os.RemoveAll(f.cache); err != nil {
 		t.Fatal(err)
 	}
-	cfg := []git.Setting{{Key: "gc.auto", Value: "0"}, {Key: "fetch.unpackLimit", Value: "1"}}
+	cfg := []git.Setting{{Key: "gc.auto", Value: "0"}, {Key: "maintenance.auto", Value: "false"}, {Key: "fetch.unpackLimit", Value: "1"}}
 	if err := f.r.Init(t.Context(), f.cache, git.InitOptions{RefFormat: "files", Config: cfg}); err != nil {
 		t.Fatal(err)
 	}

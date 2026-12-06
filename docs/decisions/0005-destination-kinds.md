@@ -121,7 +121,9 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
   and written last with `HEAD`, so the move to the new snapshot is a single write and an
   interrupted upload leaves the previous run's refs pointing at objects that are all present. A
-  downloaded prefix is a bare repo.
+  downloaded prefix is a bare repo. After a repack of the cache, an update deletes the packs it
+  replaced, last, and only those whose objects the cache still holds
+  ([0017](0017-s3-object-layout.md)).
 
 **Which refs.** Every kind carries branches, tags and `refs/gbu/archive/*`, and never the staging
 namespace `refs/gbu/incoming/*` ([0004](0004-run-and-mirror-cache.md)). `local` and `git` name
@@ -177,7 +179,8 @@ A destination failing affects only that destination; the others still run.
 
 `local` and `git` need nothing beyond `git`. `s3` uses the AWS SDK for Go v2
 ([0008](0008-s3-via-aws-sdk-go-v2.md)). Repacking the cache
-replaces pack files, which a later S3 sync then has to re-upload and clean up (plan phase 5).
+replaces pack files, which the next `s3` update uploads and then deletes the old ones of
+([0017](0017-s3-object-layout.md)), so it needs `s3:DeleteObject`.
 
 ## Amendments
 
@@ -211,3 +214,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.
 - 2026-12-05: step 5b. `local` copies also turn off `maintenance.auto`, and the run repacks
   them on the cache's interval (`core.Repacker`).
+- 2026-12-05: step 5b. `s3` deletes the packs a repack of the cache replaced, after the refs
+  ([0017](0017-s3-object-layout.md)).
