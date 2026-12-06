@@ -47,7 +47,8 @@ couldn't follow ([0006](0006-config-and-state.md)).
 included, and the copy's LFS objects in `.git/lfs/objects`, with a branch checked out:
 
 1. `--to` must be missing or an empty folder; anything else fails (exit 1) and is left as it
-   was. A missing one is made with its parents.
+   was. A missing one is made, but the folder above it must exist: a mistyped path fails
+   instead of growing a tree of folders that a failed restore would leave behind.
 2. `.git` is made with `git init --bare`, the `files` ref format, and `core.bare=false`, as
    `git clone` lays out a work tree's repo. No remote is added: the clone URL isn't recorded,
    and the user knows where the repo should push.
@@ -57,12 +58,18 @@ included, and the copy's LFS objects in `.git/lfs/objects`, with a branch checke
      never creating a target, `init` or not. When the restored refs use LFS (0018's check), it
      runs `git lfs fetch --all` against the target, with the endpoint pinned as 0018 pins it.
    - `s3` reads `HEAD` (a prefix without it holds no complete copy, 0017), then
-     `packed-refs`, then lists the prefix and downloads the objects, writes `packed-refs`, and
+     `packed-refs`, then lists the prefix, downloads the objects, writes the refs, and
      downloads the LFS objects. The refs are read before the listing because an update writes
      them last, so every object they need is listed even while an update runs. Every key must
      be one gbu writes (a pack or index, a loose object, `packed-refs`, `HEAD` or an LFS
      object), checked before any download, because each key becomes a path under `.git`.
-     Each download must be the size the listing gave.
+     An LFS key's two folders must be the first four hex digits of its name. Each download
+     must be the size the listing gave and is read no further than one byte past it, and
+     `HEAD` and `packed-refs` are read up to 256 MiB, so a damaged or hostile store can't fill
+     the disk or memory. The refs go in through one `git update-ref --stdin` transaction, not
+     a copied `packed-refs`, so git refuses a ref name it wouldn't accept (`refs/heads/a/../b`)
+     and a ref to an object the bucket lacks, and the restore fails. Each LFS object must hash
+     to its name; one that doesn't is removed and reported as an LFS object not restored.
 4. `git fsck` checks the result.
 5. The branch checked out is the default branch the last run recorded on this machine, the
    cache's `HEAD`, when the copy has it; else the branch the copy's `HEAD` names, when the
@@ -70,9 +77,12 @@ included, and the copy's LFS objects in `.git/lfs/objects`, with a branch checke
    a `git` target, whose `HEAD` may be stale or the host's choice, applied to every kind; for
    `local` and `s3` the copy's `HEAD` follows the cache's anyway.
 
-A failure before the check removes what restore wrote (the folder it made, or the contents of
-the empty one it was given), so the next try isn't refused. A repo that fails the check stays,
-and the error says where, for a person to look at.
+A failure before the check, or a cancel before it passes, removes what restore wrote: the
+folder it made, or only the `.git` it made in the empty folder it was given, so anything
+someone else put there meanwhile stays, and the next try isn't refused. A repo that fails the
+check stays, and the error says where, for a person to look at. So does one whose checkout
+fails after the check: the error says the work tree is partial and to run `git reset --hard`
+there, and missing LFS objects are still reported.
 
 **LFS.** A restore whose history is complete but whose LFS objects aren't, because git-lfs is
 missing for a `git` destination or a download failed, still checks out the branch, prints the
@@ -127,3 +137,10 @@ on a new machine with several destinations needs `--from`. A large repo's restor
 `git fsck`, which can take minutes. A `git` target without an LFS server makes every restore
 of an LFS repo exit 1 after restoring the history, as it makes every update fail (0018).
 Restored LFS repos need `git lfs checkout` before their large files appear.
+
+## Amendments
+
+- 2026-12-05: step 4c review. The folder above `--to` must exist; a failed restore removes only
+  what it wrote, also on a cancel during the check; a failed checkout is reported as a partial
+  work tree. `s3` bounds every read, writes the refs through `update-ref` so git checks their
+  names, and checks each LFS object's folders and hash.
