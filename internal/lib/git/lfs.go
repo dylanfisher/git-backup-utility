@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,27 +23,74 @@ var ErrNoLFS = errors.New("git: git-lfs isn't installed")
 // bytes.
 func LFSObjects(gitDir string) string { return filepath.Join(gitDir, "lfs", "objects") }
 
+const (
+	catFile = "cat-file"
+	// The words cat-file prints for an object's type, or for a name it can't resolve.
+	objBlob      = "blob"
+	objMissing   = "missing"
+	objAmbiguous = "ambiguous"
+	// lfsURL is git-lfs's setting for a repo's LFS endpoint.
+	lfsURL = "lfs.url"
+)
+
 // gitattributes is the file whose filter=lfs lines mark the paths git-lfs stores.
 const gitattributes = ".gitattributes"
 
+// maxAttributes is the largest .gitattributes UsesLFS reads. A real one is a few lines; a
+// larger blob is read as setting nothing, as git itself ignores huge attribute files, so a
+// repo can't make every run read a large blob.
+const maxAttributes = 1 << 20
+
 // UsesLFS reports whether the repository at gitDir uses Git LFS: whether the .gitattributes at
-// the top of any ref's tree sets filter=lfs on some path. It reads one small file per distinct
-// ref target in one git process, and needs no git-lfs. A repo that names the filter only in a
-// .gitattributes below the top, or only in commits no ref points at, reads as not using LFS.
+// the top of any ref's tree sets filter=lfs on some path. It looks up the file at each
+// distinct ref target, then reads each distinct blob of at most maxAttributes once, in two git
+// processes, and needs no git-lfs. A repo that names the filter only in a .gitattributes below
+// the top, or only in commits no ref points at, reads as not using LFS.
 func (r *Runner) UsesLFS(ctx context.Context, gitDir string) (bool, error) {
 	refs, err := r.ListRefs(ctx, gitDir, "")
 	if err != nil {
 		return false, err
 	}
-	oids := slices.Compact(slices.Sorted(maps.Values(refs)))
-	if len(oids) == 0 {
+	var in strings.Builder
+	for _, oid := range slices.Compact(slices.Sorted(maps.Values(refs))) {
+		// ^{tree} peels an annotated tag; a tag of a blob resolves to nothing.
+		in.WriteString(oid + "^{tree}:" + gitattributes + "\n")
+	}
+	if in.Len() == 0 {
 		return false, nil
 	}
-	var in strings.Builder
-	for _, oid := range oids {
-		in.WriteString(oid + ":" + gitattributes + "\n")
+	out, err := r.Run(ctx, Cmd{
+		GitDir: gitDir, Args: []string{catFile, "--batch-check=%(objectname) %(objecttype) %(objectsize)"},
+		Stdin: strings.NewReader(in.String()),
+	})
+	if err != nil {
+		return false, err
 	}
-	out, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"cat-file", "--batch"}, Stdin: strings.NewReader(in.String())})
+	blobs := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && (fields[1] == objMissing || fields[1] == objAmbiguous) {
+			continue
+		}
+		if len(fields) != 3 {
+			return false, fmt.Errorf("git cat-file: unrecognized line %q", line)
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil {
+			return false, fmt.Errorf("git cat-file: unrecognized line %q", line)
+		}
+		if fields[1] == objBlob && size <= maxAttributes {
+			blobs[fields[0]] = true
+		}
+	}
+	if len(blobs) == 0 {
+		return false, nil
+	}
+	in.Reset()
+	for _, oid := range slices.Sorted(maps.Keys(blobs)) {
+		in.WriteString(oid + "\n")
+	}
+	out, err = r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{catFile, "--batch"}, Stdin: strings.NewReader(in.String())})
 	if err != nil {
 		return false, err
 	}
@@ -50,8 +98,8 @@ func (r *Runner) UsesLFS(ctx context.Context, gitDir string) (bool, error) {
 }
 
 // batchSetsLFS reads `git cat-file --batch` output and reports whether any blob in it has a
-// .gitattributes line that sets filter=lfs. A name that resolves to nothing, as for a commit
-// with no .gitattributes or a tag of a blob, is reported as "<name> missing" and skipped.
+// .gitattributes line that sets filter=lfs. A name that resolves to nothing is reported as
+// "<name> missing" and skipped.
 func batchSetsLFS(out []byte) (bool, error) {
 	br := bufio.NewReader(bytes.NewReader(out))
 	for {
@@ -63,7 +111,7 @@ func batchSetsLFS(out []byte) (bool, error) {
 			return false, fmt.Errorf("git cat-file: truncated output: %w", err)
 		}
 		fields := strings.Fields(header)
-		if len(fields) == 2 && (fields[1] == "missing" || fields[1] == "ambiguous") {
+		if len(fields) == 2 && (fields[1] == objMissing || fields[1] == objAmbiguous) {
 			continue
 		}
 		if len(fields) != 3 {
@@ -78,7 +126,7 @@ func batchSetsLFS(out []byte) (bool, error) {
 		if _, err := io.ReadFull(br, body); err != nil {
 			return false, fmt.Errorf("git cat-file: truncated output: %w", err)
 		}
-		if fields[1] == "blob" && attributesSetLFS(string(body[:size])) {
+		if fields[1] == objBlob && attributesSetLFS(string(body[:size])) {
 			return true, nil
 		}
 	}
@@ -101,21 +149,69 @@ func attributesSetLFS(content string) bool {
 
 // LFSFetchAll downloads into the repository at gitDir every LFS object that any commit
 // reachable from its refs points at, from remote's LFS server, with `git lfs fetch --all`.
-// git-lfs finds the server from remote, a URL or an absolute path, and asks git for its
-// credential, so a runner from WithCredential sends the credential to remote's host. Fetch
-// include and exclude lists, which a repo's .lfsconfig may set, are emptied, so every object
-// is fetched. It returns ErrNoLFS when git-lfs isn't installed.
+// git-lfs asks git for the server's credential, so a runner from WithCredential sends the
+// credential to remote's host. A repo's .lfsconfig can't change what is fetched or where
+// from: the endpoint is pinned to remote's (lfsEndpoint), so it can't point git-lfs at
+// another host or have it ssh to one; the include and exclude lists are emptied, so every
+// object is fetched; and download errors aren't skipped, so a missing object fails the fetch.
+// It returns ErrNoLFS when git-lfs isn't installed.
 func (r *Runner) LFSFetchAll(ctx context.Context, gitDir, remote string) error {
-	return r.lfs(ctx, gitDir, remote, "fetch", Setting{Key: "lfs.fetchinclude"}, Setting{Key: "lfs.fetchexclude"})
+	ep := lfsEndpoint(remote)
+	return r.lfs(ctx, gitDir, remote, "fetch",
+		Setting{Key: lfsURL, Value: ep},
+		Setting{Key: "remote." + remote + ".lfsurl", Value: ep},
+		Setting{Key: "lfs.fetchinclude"},
+		Setting{Key: "lfs.fetchexclude"},
+		Setting{Key: "lfs.skipdownloaderrors", Value: "false"})
 }
 
 // LFSPushAll uploads to remote's LFS server every LFS object in the repository at gitDir that
-// any commit reachable from its refs points at, with `git lfs push --all`. Objects missing
-// from gitDir are left out rather than failing the push (lfs.allowincompletepush): the fetch
-// that should have brought them has already failed loudly, and the push still carries the
-// rest. It returns ErrNoLFS when git-lfs isn't installed.
+// any commit reachable from its refs points at, with `git lfs push --all`. The endpoint is
+// pinned to remote's (lfsEndpoint), for pushes too, so the repo's .lfsconfig, which the
+// source wrote, can't send the objects to its own LFS server or to another repo on the
+// target's host. Objects missing from gitDir are left out rather than failing the push
+// (lfs.allowincompletepush): the fetch that should have brought them has already failed
+// loudly, and the push still carries the rest. It returns ErrNoLFS when git-lfs isn't
+// installed.
 func (r *Runner) LFSPushAll(ctx context.Context, gitDir, remote string) error {
-	return r.lfs(ctx, gitDir, remote, "push", Setting{Key: "lfs.allowincompletepush", Value: "true"})
+	ep := lfsEndpoint(remote)
+	return r.lfs(ctx, gitDir, remote, "push",
+		Setting{Key: lfsURL, Value: ep},
+		Setting{Key: "lfs.pushurl", Value: ep},
+		Setting{Key: "remote." + remote + ".lfsurl", Value: ep},
+		Setting{Key: "remote." + remote + ".lfspushurl", Value: ep},
+		Setting{Key: "lfs.allowincompletepush", Value: "true"})
+}
+
+// lfsEndpoint returns the LFS endpoint git-lfs derives from remote when no config names one,
+// for pinning it. Over http(s) that is the repo's URL with ".git" added unless it ends so, then
+// "/info/lfs"; git:// reads as https. An ssh, scp-style or file:// remote is its own endpoint:
+// git-lfs reaches the server over ssh, or reads the path, as it does for the remote itself. A
+// local path becomes a file:// URL.
+func lfsEndpoint(remote string) string {
+	switch {
+	case IsSCP(remote):
+		return remote
+	case !IsURL(remote):
+		return (&url.URL{Scheme: "file", Path: remote}).String()
+	}
+	u, err := url.Parse(remote)
+	if err != nil {
+		return remote
+	}
+	switch u.Scheme {
+	case "git":
+		u.Scheme = schemeHTTPS
+	case schemeHTTP, schemeHTTPS:
+	default:
+		return remote
+	}
+	p := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(p, ".git") {
+		p += ".git"
+	}
+	u.Path, u.RawPath = p+"/info/lfs", ""
+	return u.String()
 }
 
 // lfs runs `git lfs <sub> --all -- <remote>` in the repository at gitDir with settings set for

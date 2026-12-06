@@ -15,10 +15,13 @@ const FakeOID = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef012345678
 // http(s) remote, the last argument, it asks git for that remote's credential, as git-lfs does,
 // and appends the username git's helper gave, or "no credential". A fetch writes FakeOID into
 // $GIT_DIR/lfs/objects, as a real fetch stores an object. While $fail exists it fails instead.
+// It writes the lfs.* and remote.* settings git gives it to $config, replacing the last call's.
 const fakeLFS = `#!/bin/sh
 log=%LOG%
 fail=%FAIL%
+config=%CONFIG%
 printf '%s\n' "$*" >>"$log"
+git config --get-regexp '^(lfs|remote)\.' >"$config"
 if [ -e "$fail" ]; then echo "fake git-lfs: transfer failed" >&2; exit 2; fi
 for remote; do :; done
 case $remote in
@@ -35,9 +38,10 @@ fi
 // FakeLFS is a stand-in git-lfs first on PATH, which git runs for `git lfs`. It records its
 // calls instead of transferring anything.
 type FakeLFS struct {
-	t    testing.TB
-	log  string
-	fail string
+	t      testing.TB
+	log    string
+	fail   string
+	config string
 }
 
 // NewFakeLFS puts a FakeLFS first on PATH until the test ends. It sets PATH, so the test can't
@@ -45,8 +49,8 @@ type FakeLFS struct {
 func NewFakeLFS(t *testing.T) *FakeLFS {
 	t.Helper()
 	dir := t.TempDir()
-	f := &FakeLFS{t: t, log: filepath.Join(dir, "calls"), fail: filepath.Join(dir, "fail")}
-	script := strings.NewReplacer("%LOG%", shellQuote(f.log), "%FAIL%", shellQuote(f.fail)).Replace(fakeLFS)
+	f := &FakeLFS{t: t, log: filepath.Join(dir, "calls"), fail: filepath.Join(dir, "fail"), config: filepath.Join(dir, "config")}
+	script := strings.NewReplacer("%LOG%", shellQuote(f.log), "%FAIL%", shellQuote(f.fail), "%CONFIG%", shellQuote(f.config)).Replace(fakeLFS)
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -70,8 +74,20 @@ func (f *FakeLFS) Fail() {
 // an http(s) remote, "credential <username>".
 func (f *FakeLFS) Calls() []string {
 	f.t.Helper()
-	b, err := os.ReadFile(f.log)
-	if os.IsNotExist(err) {
+	return f.lines(f.log)
+}
+
+// Config returns the lfs.* and remote.* settings the last call saw, as git config
+// --get-regexp prints them: "<key> <value>", keys lowercased but for a subsection.
+func (f *FakeLFS) Config() []string {
+	f.t.Helper()
+	return f.lines(f.config)
+}
+
+func (f *FakeLFS) lines(path string) []string {
+	f.t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) || err == nil && len(b) == 0 {
 		return nil
 	}
 	if err != nil {

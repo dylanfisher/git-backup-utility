@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
@@ -147,5 +148,90 @@ func TestLFSRefusesOptionRemote(t *testing.T) {
 	r := gittest.Runner(t)
 	if err := r.LFSFetchAll(t.Context(), t.TempDir(), "--upload-pack=x"); err == nil {
 		t.Error("LFSFetchAll() with a remote starting with - succeeded")
+	}
+}
+
+// The LFS endpoint gbu pins for a remote is the one git-lfs derives from it when no config
+// names one: <url>.git/info/lfs over http(s), and git:// read as https. An ssh, scp-style or
+// file:// remote is its own endpoint, and a local path becomes a file:// URL.
+func TestLFSEndpoint(t *testing.T) {
+	t.Parallel()
+	for remote, want := range map[string]string{
+		"https://github.com/me/a.git":  "https://github.com/me/a.git/info/lfs",
+		"https://github.com/me/a":      "https://github.com/me/a.git/info/lfs",
+		"https://github.com/me/a.git/": "https://github.com/me/a.git/info/lfs",
+		"http://127.0.0.1:8080/me/a":   "http://127.0.0.1:8080/me/a.git/info/lfs",
+		"git://host/me/a.git":          "https://host/me/a.git/info/lfs",
+		"ssh://git@host:2222/me/a.git": "ssh://git@host:2222/me/a.git",
+		"git@github.com:me/a.git":      "git@github.com:me/a.git",
+		"file:///srv/git/a.git":        "file:///srv/git/a.git",
+		"/srv/git/my repo.git":         "file:///srv/git/my%20repo.git",
+	} {
+		if got := git.LFSEndpoint(remote); got != want {
+			t.Errorf("LFSEndpoint(%q) = %q, want %q", remote, got, want)
+		}
+	}
+}
+
+// Each call pins the LFS endpoint to the remote's, under every key git-lfs reads it from,
+// so a repo's .lfsconfig can't send objects or a credential elsewhere. A fetch also empties
+// the include and exclude lists and turns off skipping download errors; a push allows an
+// incomplete push.
+func TestLFSPinsItsSettings(t *testing.T) {
+	r := gittest.Runner(t)
+	repo := gittest.NewRepo(t, r)
+	repo.Commit("one")
+	gitDir := filepath.Join(repo.Dir, ".git")
+	fake := gittest.NewFakeLFS(t)
+	remote := "https://example.com/me/a"
+	endpoint := "https://example.com/me/a.git/info/lfs"
+
+	if err := r.LFSFetchAll(t.Context(), gitDir, remote); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"lfs.url " + endpoint,
+		"remote." + remote + ".lfsurl " + endpoint,
+		"lfs.fetchinclude ",
+		"lfs.fetchexclude ",
+		"lfs.skipdownloaderrors false",
+	}
+	if got := fake.Config(); !sameSet(got, want) {
+		t.Errorf("fetch config = %q, want %q", got, want)
+	}
+
+	if err := r.LFSPushAll(t.Context(), gitDir, remote); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		"lfs.url " + endpoint,
+		"lfs.pushurl " + endpoint,
+		"remote." + remote + ".lfsurl " + endpoint,
+		"remote." + remote + ".lfspushurl " + endpoint,
+		"lfs.allowincompletepush true",
+	}
+	if got := fake.Config(); !sameSet(got, want) {
+		t.Errorf("push config = %q, want %q", got, want)
+	}
+}
+
+func sameSet(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// UsesLFS treats a .gitattributes over 1 MiB as setting nothing, as git itself ignores huge
+// attribute files, and doesn't read it.
+func TestUsesLFSSkipsAHugeAttributesFile(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	repo := gittest.NewRepo(t, r)
+	commitAttributes(t, repo, strings.Repeat("# padding\n", 110_000)+lfsAttributes)
+
+	got, err := r.UsesLFS(t.Context(), filepath.Join(repo.Dir, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("UsesLFS() = true for a .gitattributes over 1 MiB, want false")
 	}
 }
