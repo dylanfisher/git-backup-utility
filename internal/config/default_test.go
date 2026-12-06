@@ -55,6 +55,10 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 		Destinations: []Destination{
 			{Name: "nas", Settings: GitDestination{URL: mustTemplate(t, "ssh://nas/volume1/backups/{host}/{owner}/{name}.git")}},
 			{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}},
+			{Name: "s3-backup", Settings: S3Destination{
+				Bucket: "my-git-backups", Region: "us-east-1",
+				AccessKeyID: "aws-key-id", SecretAccessKey: "aws-secret-key",
+			}},
 		},
 		Concurrency: 4,
 		Schedule:    Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},

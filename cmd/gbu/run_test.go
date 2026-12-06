@@ -137,8 +137,8 @@ func TestRunCanceledFails(t *testing.T) {
 
 	code := cli.Main(ctx, cli.Options{
 		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: version,
-		Build: func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
-			srcs, dsts := build(cfg, g, log)
+		Build: func(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination) {
+			srcs, dsts := build(cfg, g, creds, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts
 		},
 		Credentials: credentials,
