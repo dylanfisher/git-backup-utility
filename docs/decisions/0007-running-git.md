@@ -82,7 +82,10 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   off its git host ([0011](0011-github-source.md)). A `list` source sets none, so its repos
   fetch without a token (public https repos, or ssh with the user's keys); a `credential` key
   for list sources can come when someone needs one. A repo whose credential can't be resolved,
-  or whose clone URL isn't http(s), fails on its own before git runs.
+  or whose clone URL isn't https (or http to this machine), fails on its own before git runs.
+  A `git` destination names its own credential for an https target
+  ([0005](0005-destination-kinds.md)), and goes through the same step,
+  `core.Credentials.Git`, for its ref listing and pushes.
 - The one command gbu runs on another host, the `git` destination's `git init --bare`
   ([0005](0005-destination-kinds.md)), runs through git too: `ls-remote --upload-pack=<cmd>`,
   which git starts over ssh, or locally for `file://`, with the repo path appended in git's
@@ -143,7 +146,8 @@ user's own credential helper isn't consulted.
   wins, so a list source named first fetches that repo without the token.
 - 2026-12-05: step 2c security review. `WithCredential` checks the host's characters and
   requires https, or http to this machine only; the cache requires the same. Noted who can
-  read the variables.
+  read the variables. A `git` destination sends its own credential to an https target the
+  same way.
 - 2026-12-05: step 4a. The `git` destination's `git init --bare` on the target runs as
   `ls-remote`'s upload-pack command, a fixed script that takes the path from git's quoting.
 - 2026-12-05: step 4a review. A `git` destination refuses `http://` targets.

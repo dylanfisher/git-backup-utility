@@ -99,8 +99,14 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     the host's choice; with no state, as on a new machine, it uses the target's `HEAD` when
     that names a branch the target has, and otherwise checks nothing out and names the
     branches.
-  - `https` targets need a credential, which comes with plan step 2c's credential helper:
-    without it a push that needs one fails with git's "terminal prompts disabled".
+  - An `https` target that needs a login takes a `credential` key, the name of one of the
+    config's credentials, and a `username` key, default `x-access-token` (GitHub accepts any
+    username with a token; Gitea wants the account's name). Every git call for the target,
+    reading its refs and each push, sends it through record 0007's helper, scoped to the URL's
+    scheme and host; it is resolved when the destination updates, like a source's token.
+    Config refuses `credential` on an `ssh`, scp-style or `file` URL, where ssh keys or the
+    file system decide access. Without it, a push that needs a login fails with git's
+    "terminal prompts disabled", since the user's own credential helper isn't consulted.
 - **`s3`** — any S3-compatible store (AWS, Backblaze B2, Wasabi, MinIO, Cloudflare R2). It holds
   the cache's bare-repo files as objects. Pack files never change once written, so each run
   uploads only the new ones. Refs are one `packed-refs` object, generated from the cache's refs
@@ -167,3 +173,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   restore checks out, `https` waiting on 2c, and the rename hooks.
 - 2026-12-05: step 4a review. `http://` targets are refused; the archive refspecs go in
   batches; a nested group's owner is refused for the `git` kind.
+- 2026-12-05: step 2c. An `https` `git` target takes `credential` and `username`, sent
+  through 0007's helper for its ref listing and pushes.

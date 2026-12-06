@@ -12,14 +12,25 @@ type GitDestination struct {
 	// Init creates a missing target with `git init --bare`. Config allows it only for an ssh or
 	// file URL, where git can run a command on the target's side.
 	Init bool
+	// Credential names the credential sent to an https target's host, with Username. Empty
+	// sends none: the user's own credential helper isn't consulted (record 0007), so an https
+	// target that needs a login needs one.
+	Credential string
+	// Username is sent with the credential.
+	Username string
 }
 
 func (GitDestination) isDestinationSettings() {}
 
 const (
-	urlKey  = "url"
-	initKey = "init"
+	urlKey      = "url"
+	initKey     = "init"
+	usernameKey = "username"
 )
+
+// tokenUsername is the default username sent with a token: GitHub's docs use it, and hosts
+// that ignore the username accept it.
+const tokenUsername = "x-access-token"
 
 func init() {
 	destinations.register(kind[DestinationSettings]{
@@ -42,16 +53,36 @@ func init() {
 			doc: "Create a missing target with git init --bare, and point its HEAD at the " +
 				"default branch on every run. Needs an ssh:// or host:path URL whose host has " +
 				"git, or a file:// URL. Without it, each target must already exist.",
+		}, {
+			name: credentialKey,
+			typ:  text{},
+			doc: "The name of the credential sent to an https:// url's host when pushing. " +
+				"Your own git credential helper isn't used, so a host that needs a login needs " +
+				"this. Over ssh, your ssh keys are used instead.",
+		}, {
+			name: usernameKey,
+			typ:  text{},
+			def:  tokenUsername,
+			doc: "The username sent with the credential. Some hosts, such as Gitea, want the " +
+				"account's name; GitHub accepts any.",
 		}},
 		check: func(v values) string {
-			if t := v[urlKey].(git.RemoteTemplate); v.flag(initKey) && !t.CanInit() {
+			t := v[urlKey].(git.RemoteTemplate)
+			if v.flag(initKey) && !t.CanInit() {
 				return `"init" needs an ssh:// or host:path url, where git can run a command on ` +
 					`the target's host; over ` + t.Scheme() + `, create each repo on the host first`
+			}
+			if v.str(credentialKey) != "" && t.Scheme() != "https" {
+				return `"credential" needs an https:// url; over ` + t.Scheme() + `, git uses your ` +
+					`ssh keys or the file system instead`
 			}
 			return ""
 		},
 		build: func(v values) DestinationSettings {
-			return GitDestination{URL: v[urlKey].(git.RemoteTemplate), Init: v.flag(initKey)}
+			return GitDestination{
+				URL: v[urlKey].(git.RemoteTemplate), Init: v.flag(initKey),
+				Credential: v.str(credentialKey), Username: v.str(usernameKey),
+			}
 		},
 	})
 }

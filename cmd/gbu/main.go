@@ -112,7 +112,11 @@ func (gh githubHosts) build(cfg config.Config, g *git.Runner, creds *core.Creden
 		case config.LocalDestination:
 			dests = append(dests, local.New(d.Name, set.Path, g, clock.Real{}))
 		case config.GitDestination:
-			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, g, clock.Real{}))
+			var auth core.Auth
+			if set.Credential != "" {
+				auth = core.Auth{Credential: set.Credential, Username: set.Username}
+			}
+			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, auth, creds, g, clock.Real{}))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}
