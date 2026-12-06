@@ -64,6 +64,10 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 			{Name: "github-file", Settings: FileCredential{Path: "/home/u/.config/gbu/github-token"}},
 			{Name: "github-keychain", Settings: KeychainCredential{}},
 		},
+		Hooks: Hooks{
+			OnFailure: `curl -fsS -m 10 --retry 3 -d "$GBU_SUMMARY" https://ntfy.sh/your-topic`,
+			OnSuccess: "curl -fsS -m 10 --retry 3 https://hc-ping.com/your-check-uuid",
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)

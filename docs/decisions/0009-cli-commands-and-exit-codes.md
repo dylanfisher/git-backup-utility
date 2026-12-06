@@ -162,3 +162,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3a. A sixth command, `gbu status`, which reports the run state and exits 1
   for a failed or canceled last run, a last success older than twice the schedule's interval,
   or no recorded run. The exit 1 row of the table covers these.
+- 2026-12-05: step 3d. After a run, `gbu run` starts the `on_success` or `on_failure` hook
+  ([0019](0019-run-hooks.md)). Its output goes to stderr with the log, and it never changes the
+  exit code.

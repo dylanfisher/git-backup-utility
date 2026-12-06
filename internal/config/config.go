@@ -25,6 +25,8 @@ type Config struct {
 	Schedule Schedule
 	// Credentials lists where secrets come from, in file order. It may be empty.
 	Credentials []Credential
+	// Hooks are the commands a run starts when it finishes.
+	Hooks Hooks
 }
 
 // Source is one entry of "sources".

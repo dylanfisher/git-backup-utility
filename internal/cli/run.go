@@ -43,23 +43,57 @@ func runRun(ctx context.Context, o Options, args []string) int {
 	if !ok {
 		return code
 	}
+	started := o.Clock.Now()
+	log := slog.New(slog.NewTextHandler(o.Stderr, nil))
+	s, err := backUp(ctx, o, cfg, *dryRun, log)
+	if errors.Is(err, lock.ErrLocked) {
+		// The run that holds the lock runs the hooks for its own outcome.
+		fail(o.Stderr, err)
+		return ExitLocked
+	}
+	outcome, env := outcomeFailed, []string(nil)
+	if err != nil {
+		code = fail(o.Stderr, err)
+		env = stoppedHookEnv(started, o.Clock.Now(), err)
+	} else {
+		outcome = runOutcome(s.Canceled, s.Failed())
+		code = ExitOK
+		if s.Failed() {
+			code = ExitFailed
+		}
+		code = write(o.Stderr, o.Stdout, summary(s), code)
+		env = runHookEnv(s)
+	}
+	// A dry run backs nothing up, so it runs no hook: a dead-man's-switch ping would report a
+	// backup that didn't happen (record 0019). The hook runs after the summary is written,
+	// so a slow one doesn't hold it back.
+	if !*dryRun {
+		if h, ok := pickHook(cfg.Hooks, outcome); ok {
+			h.run(context.WithoutCancel(ctx), hookEnv(cfg, env), o.Stderr, log)
+		}
+	}
+	return code
+}
+
+// backUp reads the config's credentials, starts git, creates gbu's folders and runs the backup.
+func backUp(ctx context.Context, o Options, cfg config.Config, dryRun bool, log *slog.Logger) (core.Summary, error) {
 	// Every credential is read before anything else, so a broken one stops the run with its
 	// own error instead of failing each repo that needs it (record 0003).
 	creds := o.Credentials(cfg, o.Env)
 	for _, c := range cfg.Credentials {
 		if _, err := creds.Resolve(ctx, c.Name); err != nil {
-			return fail(o.Stderr, err)
+			return core.Summary{}, err
 		}
 	}
-	opts, err := runOptions(o.Env, *dryRun)
+	opts, err := runOptions(o.Env, dryRun)
 	if err != nil {
-		return fail(o.Stderr, err)
+		return core.Summary{}, err
 	}
 	opts.Git, err = git.New(ctx, git.Options{Timeout: gitTimeout})
 	if err != nil {
-		return fail(o.Stderr, err)
+		return core.Summary{}, err
 	}
-	opts.Log = slog.New(slog.NewTextHandler(o.Stderr, nil))
+	opts.Log = log
 	opts.Credentials = creds
 	opts.Sources, opts.Destinations = o.Build(cfg, opts.Git, creds, opts.Log)
 	opts.Concurrency = cfg.Concurrency
@@ -68,24 +102,11 @@ func runRun(ctx context.Context, o Options, args []string) int {
 		// both are the user's alone. Folders that exist keep their mode: the user chose it.
 		for _, dir := range []string{opts.CacheRoot, filepath.Dir(opts.LockPath)} {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return fail(o.Stderr, err)
+				return core.Summary{}, err
 			}
 		}
 	}
-
-	s, err := core.Run(ctx, opts)
-	if errors.Is(err, lock.ErrLocked) {
-		fail(o.Stderr, err)
-		return ExitLocked
-	}
-	if err != nil {
-		return fail(o.Stderr, err)
-	}
-	code = ExitOK
-	if s.Failed() {
-		code = ExitFailed
-	}
-	return write(o.Stderr, o.Stdout, summary(s), code)
+	return core.Run(ctx, opts)
 }
 
 // runOptions returns the run's options that come from gbu's folders: the cache under the data
