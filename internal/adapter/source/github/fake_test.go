@@ -176,6 +176,7 @@ func newSetup(t *testing.T) *setup {
 		Credential:   "my-token",
 		Token:        func(context.Context) (string, error) { return token, nil },
 		APIURL:       s.fake.srv.URL,
+		GitHost:      "github.com",
 		Client:       s.fake.srv.Client(),
 		Clock:        s.clock,
 		Log:          slog.New(slog.NewTextHandler(s.log, nil)),

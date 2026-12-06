@@ -22,6 +22,9 @@ var _ core.Source = (*Source)(nil)
 // APIURL is the GitHub REST API's root on github.com.
 const APIURL = "https://api.github.com"
 
+// GitHost is the host github.com's API gives clone URLs on.
+const GitHost = "github.com"
+
 // Options configures a Source. Every field is required unless its comment says otherwise.
 type Options struct {
 	// Name is the source's name from the config.
@@ -33,6 +36,9 @@ type Options struct {
 	Token func(context.Context) (string, error)
 	// APIURL is the API's root, such as APIURL. Every request goes to its scheme and host.
 	APIURL string
+	// GitHost is the host every repo's clone URL must be on, such as GitHost: a clone URL
+	// comes from an API response, and the token goes to its host when the repo is fetched.
+	GitHost string
 	// Client makes the requests.
 	Client *http.Client
 	// Clock times the waits for a rate limit to reset, and the token's expiry warning.
@@ -97,11 +103,22 @@ func (s *Source) List(ctx context.Context) ([]core.Repo, error) {
 	}
 	q := url.Values{"affiliation": {strings.Join(s.opts.Affiliations, ",")}, "per_page": {"100"}}
 	next := c.api.JoinPath("user", "repos")
+	if !strings.HasPrefix(next.Path, "/") {
+		next.Path = "/" + next.Path // an API root with no path
+	}
 	next.RawQuery = q.Encode()
 
 	var repos []core.Repo
 	var errs []error
+	// fetched holds every page's URL, so a Link header that points back at one fails instead
+	// of looping forever.
+	fetched := map[string]bool{}
 	for next != nil {
+		if fetched[next.String()] {
+			errs = append(errs, c.errorf(next, "the Link header's next page was already fetched"))
+			break
+		}
+		fetched[next.String()] = true
 		var page []apiRepo
 		page, next, err = c.getPage(ctx, next)
 		if err != nil {
@@ -174,15 +191,20 @@ func (s *Source) matchAny(patterns []string, full string) (bool, error) {
 // repos returns r as a core.Repo, followed by its wiki when one is kept. The host comes from
 // the clone URL, so the cache folder is <host>/<owner>/<name>.git as record 0004 names it.
 // The ID is GitHub's repo ID, which survives a rename, with the host in front so two hosts'
-// IDs can't meet.
+// IDs can't meet. A clone URL on a host other than GitHost is refused, because the token goes
+// to that host when the repo is fetched, and an API response must not choose where.
 func (s *Source) repos(r apiRepo) ([]core.Repo, error) {
 	u, err := url.Parse(r.CloneURL)
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil ||
-		!strings.HasSuffix(u.Path, ".git") {
+	if err != nil || u.Scheme != schemeHTTPS && u.Scheme != "http" || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !strings.HasSuffix(u.Path, ".git") {
 		return nil, fmt.Errorf("github source %s: repo %s/%s: clone URL %q isn't an https URL ending in .git",
 			s.opts.Name, r.Owner.Login, r.Name, r.CloneURL)
 	}
 	host := strings.ToLower(u.Host)
+	if host != strings.ToLower(s.opts.GitHost) {
+		return nil, fmt.Errorf("github source %s: repo %s/%s: clone URL %q isn't on %s",
+			s.opts.Name, r.Owner.Login, r.Name, r.CloneURL, s.opts.GitHost)
+	}
 	repo := core.Repo{
 		ID:            host + "/" + strconv.FormatInt(r.ID, 10),
 		Host:          host,
@@ -198,12 +220,15 @@ func (s *Source) repos(r apiRepo) ([]core.Repo, error) {
 	if s.opts.Wikis && r.HasWiki {
 		// The wiki's default branch is left for the run to read from the remote: the API
 		// doesn't report it, and reading it also tells whether the wiki exists.
+		wiki := *u
+		wiki.Path = strings.TrimSuffix(u.Path, ".git") + ".wiki.git"
+		wiki.RawPath = ""
 		out = append(out, core.Repo{
 			ID:       repo.ID + "/wiki",
 			Host:     host,
 			Owner:    repo.Owner,
 			Name:     repo.Name + ".wiki",
-			CloneURL: strings.TrimSuffix(r.CloneURL, ".git") + ".wiki.git",
+			CloneURL: wiki.String(),
 			Fork:     r.Fork,
 			Archived: r.Archived,
 			Private:  r.Private,

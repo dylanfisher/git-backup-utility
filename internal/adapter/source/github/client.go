@@ -31,6 +31,32 @@ const (
 	expiryWarning = 14 * 24 * time.Hour
 )
 
+// NewHTTPClient returns an HTTP client for the API with a deadline per request. It follows a
+// redirect only to the same host on the same scheme: the token rides on every request, and
+// Go's client resends it to a same-host URL even on plain http.
+func NewHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: checkRedirect}
+}
+
+// schemeHTTPS is the scheme a request must keep once it uses it.
+const schemeHTTPS = "https"
+
+// maxRedirects is the most redirects one request follows, as Go's default client allows.
+const maxRedirects = 10
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	first := via[0].URL
+	switch {
+	case len(via) >= maxRedirects:
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	case first.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
+		return fmt.Errorf("refused a redirect from https to %s, which would send the token unencrypted", req.URL.Scheme)
+	case !strings.EqualFold(req.URL.Host, first.Host):
+		return fmt.Errorf("refused a redirect to another host, %s, which would get the token", req.URL.Host)
+	}
+	return nil
+}
+
 // client makes one listing's requests with one token.
 type client struct {
 	s     *Source
@@ -129,8 +155,10 @@ func (c *client) rateLimitWait(resp *http.Response, attempt int) (time.Duration,
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return 0, false
 	}
-	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
-		return time.Duration(s) * time.Second, true
+	if s, err := strconv.ParseInt(resp.Header.Get("Retry-After"), 10, 64); err == nil && s >= 0 {
+		// Clamped before the multiplication, which would overflow into a short or negative
+		// wait for a huge value. Anything past the clamp fails as too long either way.
+		return time.Duration(min(s, int64(maxRateLimitWait/time.Second)+1)) * time.Second, true
 	}
 	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {

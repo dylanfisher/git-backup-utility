@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"time"
 
@@ -74,7 +73,8 @@ func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, [
 				Credential:   set.Credential,
 				Token:        unresolved(set.Credential),
 				APIURL:       github.APIURL,
-				Client:       &http.Client{Timeout: apiTimeout},
+				GitHost:      github.GitHost,
+				Client:       github.NewHTTPClient(apiTimeout),
 				Clock:        clock.Real{},
 				Log:          log,
 				Affiliations: set.Affiliations,
