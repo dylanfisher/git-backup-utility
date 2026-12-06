@@ -76,6 +76,18 @@ and removes the old prefix only when the new one is complete. `git` pushes to th
 leaves the old target alone, because gbu can't rename or delete a repo on another host; the run
 summary names it.
 
+The state records where each destination last kept each repo ([0006](0006-config-and-state.md)).
+When that differs from where the repo belongs now, the run calls the destination's
+`core.Renamer.Rename(from, to)` before its update, after moving the cache
+([0004](0004-run-and-mirror-cache.md)). Rename returns what it left in place, if anything, for
+the summary: `git` returns the old URL without its userinfo and moves nothing. No old copy is
+`fs.ErrNotExist`, and the update then makes a new one. A new place that is taken is
+`fs.ErrExist`: the repo fails at that destination with nothing changed, its update doesn't run,
+the state keeps the old place, and the next run tries again; any other error does the same. An
+error must leave one whole copy at one place or the other. A destination that isn't a `Renamer`
+keeps its old copy, and the summary names it. `local` creates the folders above the new place
+below the root, never the root, and leaves the folders the old copy emptied.
+
 A destination failing affects only that destination; the others still run.
 
 ## Alternatives considered
@@ -113,3 +125,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: phase 1 code review. `local` brings branches and tags into staging and applies
   them in a ref transaction that archives what it would drop, as recorded in 0004, instead of
   a forced, pruning fetch.
+- 2026-12-05: step 2d. How a run asks a destination to follow a rename (`core.Renamer`), what
+  its errors mean, and what happens at a destination without it.
