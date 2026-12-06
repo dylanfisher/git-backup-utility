@@ -32,3 +32,12 @@ type Renamer interface {
 	// an error must leave a whole copy at one place or the other.
 	Rename(ctx context.Context, from, to Repo) (left string, err error)
 }
+
+// Verifier is a Destination that can check its copy of a repo against the cache (record
+// 0021). Every kind gbu ships is one; gbu verify reports a destination that isn't.
+type Verifier interface {
+	// Verify checks the destination's copy of repo against the cache repo at cachePath, an
+	// absolute path, and returns an error that describes every problem it found, or nil. A
+	// missing copy is a problem. It writes nothing, at the destination or in the cache.
+	Verify(ctx context.Context, repo Repo, cachePath string) error
+}
