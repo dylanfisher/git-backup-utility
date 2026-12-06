@@ -79,6 +79,24 @@ func TestCacheTurnsOffAutomaticMaintenance(t *testing.T) {
 	}
 }
 
+// A cache made by an earlier gbu, without maintenance.auto, gets it on the next run.
+func TestRunTurnsOffMaintenanceInAnOlderCache(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.up.Commit("one")
+	old := git.InitOptions{RefFormat: "files", Config: []git.Setting{{Key: "gc.auto", Value: "0"}, {Key: "fetch.unpackLimit", Value: "1"}}}
+	if err := f.git.Init(t.Context(), f.cacheDir(), old); err != nil {
+		t.Fatal(err)
+	}
+
+	f.run()
+
+	out, err := f.git.Run(t.Context(), git.Cmd{GitDir: f.cacheDir(), Args: []string{"config", "--get", "maintenance.auto"}})
+	if err != nil || strings.TrimSpace(string(out)) != "false" {
+		t.Errorf("maintenance.auto = %q, %v; want false", out, err)
+	}
+}
+
 // The cache is repacked on the first run, then only once the interval has passed since the
 // last repack, with an hour's slack for a schedule that starts a little early. The state
 // keeps when.
@@ -108,8 +126,10 @@ func TestRunRepacksTheCacheOnTheInterval(t *testing.T) {
 	if got, want := f.repoState(f.repo()).LastRepack, t0.Add(week-30*time.Minute); !got.Equal(want) {
 		t.Errorf("LastRepack = %v, want %v", got, want)
 	}
-	if _, err := f.git.Run(t.Context(), git.Cmd{GitDir: f.cacheDir(), Args: []string{"fsck", "--full", "--strict"}}); err != nil {
-		t.Errorf("fsck after the repack: %v", err)
+	st := f.readState()
+	r := core.Verify(t.Context(), core.VerifyOptions{Git: f.git, CacheRoot: f.root, State: &st})
+	if len(r.Repos) != 1 || r.Repos[0].Cache != nil {
+		t.Errorf("verify after the repack: %+v", r.Repos)
 	}
 }
 

@@ -46,6 +46,8 @@ not TOML or YAML.
   - `concurrency` defaults to 4 and runs from 1 to 64. The run sizes its pool of git processes
     from it; past 64 the network limits a run anyway, and the cap stops a typo such as 4000
     from opening thousands of connections to one host.
+  - `repack_days` defaults to 7 and runs from 1 to 365: how many days pass between repacks of
+    each cache repo and each `local` copy ([0004](0004-run-and-mirror-cache.md)).
   - An optional key that is absent and has no default reads as its type's zero value. The
     default file shows such a key commented out.
   - Paths in the config (a `local` destination's `path`, a path in a `list` source's `repos`)
@@ -139,4 +141,4 @@ Adding a key means one entry in the table; the parser, the default file and the 
   `unlisted_since` instead of a gone-upstream mark.
 - 2026-12-05: step 3d. The `on_success` and `on_failure` keys ([0019](0019-run-hooks.md)).
 - 2026-12-05: step 5b. The state records when each cache repo and each `local` copy was last
-  repacked, for the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).
+  repacked, and the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).

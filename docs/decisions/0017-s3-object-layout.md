@@ -56,14 +56,23 @@ old objects, and how a rename stopped partway recovers.
   LFS objects, and only those whose every object the cache still holds: the update has just
   made sure the bucket holds every file of the cache, so no object leaves the bucket, and refs
   never name a missing object at any point. A pack's objects come from its `.idx` in the
-  bucket (`git show-index`, run in the cache so it reads the cache's hash function), checked
-  against the cache with `git cat-file --batch-check`; a loose object is checked by its name.
-  A pack holding objects the cache lacks stays, as after the cache was lost and rebuilt: the
-  bucket's archive refs still reach them, and its index is read again on every update. A pack
-  without its `.idx` in the bucket stays too, since nothing tells what it holds; an update
-  writes every `.idx` right after the packs, so only a store that lost one leaves that. A
-  pack is deleted before its `.idx`: stopped between the two, the bucket holds an index
-  without its pack, which git ignores, and the next update deletes it. Files that aren't a
+  bucket, read as `gbu verify` reads it ([0021](0021-verify.md)): a version 2 index of a
+  SHA-1 or SHA-256 repo whose own checksum is right. They are checked against the cache with
+  `git cat-file --batch-check`; a loose object is checked by its name.
+  - A pack holding objects the cache lacks stays, as after the cache was lost and rebuilt:
+    the bucket's archive refs still reach them. Its `.idx` is downloaded again on every
+    update to tell, a cost accepted for the case after a lost cache.
+  - A damaged `.idx` (cut short, wrong layout or checksum) of a pack the cache no longer has
+    fails every update with an error naming its key, and its pack stays: nothing tells what
+    the pack holds. Replacing or deleting that index by hand clears it.
+  - A pack without its `.idx` in the bucket stays too; an update writes every `.idx` right
+    after the packs, so only a store that lost one leaves that.
+  - `cat-file --batch-check` proves the cache has an object, not that its bytes are whole.
+    A pack of the cache damaged on disk could let a good bucket pack holding the same objects
+    go. Accepted: `gbu verify` runs fsck on the cache, which finds that.
+  - A pack is deleted before its `.idx`: stopped between the two, the bucket holds an index
+    without its pack, which git ignores, and the next update deletes it. Until then `gbu
+    verify` reports that index. Files that aren't a
   pack, an index or a loose object, and every file outside `objects/`, are left alone. A
   failed delete fails the update, after everything else is written; the LFS upload's error,
   if any, is reported with it.
@@ -132,3 +141,6 @@ bucket and a B2 or MinIO one, as an owner check.
 
 - 2026-12-05: step 5b. An update deletes, last, the packs and loose objects a repack of the
   cache replaced, only when the cache holds every object in them, a pack before its index.
+- 2026-12-05: step 5b review. The index is read with verify's parser, not `git show-index`;
+  a damaged index fails the update naming its key; recorded the re-downloaded indexes, what
+  `cat-file` proves, and what verify reports after a stopped delete.
