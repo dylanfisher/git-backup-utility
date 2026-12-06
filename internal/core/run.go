@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/file"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/lock"
 )
@@ -25,6 +26,9 @@ type RunOptions struct {
 	// LockPath is the file Run locks so two runs can't overlap. It and its directory are
 	// created if missing.
 	LockPath string
+	// StatePath is the run state's JSON file (State). Run reads it after taking the lock and
+	// writes it, whole, before letting the lock go. A dry run neither reads nor writes it.
+	StatePath string
 	// Sources list the repos to back up. A source may leave Repo.DefaultBranch empty; the run
 	// then reads it from the remote.
 	Sources []Source
@@ -44,16 +48,18 @@ type RunOptions struct {
 	DryRun bool
 }
 
-// Run backs up every repo the sources list (record 0004). It takes the lock, lists every
-// source, then works on up to Concurrency repos at once: each repo is fetched into the cache,
+// Run backs up every repo the sources list (record 0004). It takes the lock, reads the state,
+// lists every source, moves the copies of repos renamed upstream, then works on up to
+// Concurrency repos at once: each repo is fetched into the cache,
 // its refs are updated in one transaction, and then each destination is updated from the
-// cache, one after another.
+// cache, one after another. Last it records the run in the state: each repo's results, and
+// the repos gone upstream, whose backups it keeps.
 //
 // A failure in one source, repo or destination is recorded in the summary and the run goes on;
 // Summary.Failed reports it. A canceled ctx stops the run from starting new work, and Run
 // returns, once every git it started has exited, with Summary.Canceled set. The error is only
-// for a run that couldn't start: invalid options, or the lock, which is held when the error
-// wraps lock.ErrLocked.
+// for a run that couldn't start: invalid options, a state file it couldn't read, or the lock,
+// which is held when the error wraps lock.ErrLocked.
 func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 	if err := opts.check(); err != nil {
 		return Summary{}, err
@@ -73,6 +79,14 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 		}()
 	}
 
+	var st *State
+	if !opts.DryRun {
+		var err error
+		if st, err = loadState(opts.StatePath, opts.Log); err != nil {
+			return Summary{}, err
+		}
+	}
+
 	s := Summary{Started: opts.Clock.Now(), DryRun: opts.DryRun}
 	var queue []int
 	s.Sources, s.Repos, queue = opts.list(ctx)
@@ -83,12 +97,20 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 				s.Repos[i].Destinations[d].Status = StatusPlanned
 			}
 		}
-	} else {
-		w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
-		w.runAll(ctx, s.Repos, queue)
+		s.Finished = opts.Clock.Now()
+		return s, nil
 	}
+	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
+	kept, stuck := w.relocate(ctx, st, s.Repos, queue)
+	w.runAll(ctx, s.Repos, kept)
 	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
 	s.Finished = opts.Clock.Now()
+	st.record(s, queue, stuck)
+	s.Gone = st.gone()
+	if err := file.WriteJSON(opts.StatePath, st); err != nil {
+		s.StateErr = fmt.Errorf("save the run state: %w", err)
+		opts.Log.Error("save the run state", "err", err)
+	}
 	return s, nil
 }
 
@@ -98,8 +120,8 @@ func (o RunOptions) check() error {
 		return errors.New("run: Git, Clock and Log are required")
 	case !filepath.IsAbs(o.CacheRoot):
 		return fmt.Errorf("run: cache root %q must be an absolute path", o.CacheRoot)
-	case o.LockPath == "":
-		return errors.New("run: lock path is required")
+	case o.LockPath == "", o.StatePath == "":
+		return errors.New("run: lock path and state path are required")
 	case o.Concurrency < 1:
 		return fmt.Errorf("run: concurrency must be at least 1, got %d", o.Concurrency)
 	}
@@ -244,6 +266,9 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 			return
 		}
 		dr := &res.Destinations[i]
+		if dr.Status == StatusFailed {
+			continue // its rename failed, and the copy stays as it was
+		}
 		if err := d.Update(ctx, repo, res.CachePath); err != nil {
 			dr.Status, dr.Err = StatusFailed, err
 			log.Error("update destination", "destination", d.Name(), "err", logLine(err))

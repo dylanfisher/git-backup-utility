@@ -92,6 +92,22 @@ func TestMove(t *testing.T) {
 	}
 }
 
+// A rename that changes only letter case finds the old folder at the new path on a
+// case-insensitive disk (the macOS default); it is the same folder, so the move goes ahead.
+func TestMoveChangesLetterCase(t *testing.T) {
+	dir := t.TempDir()
+	old, moved := filepath.Join(dir, "proj.git"), filepath.Join(dir, "Proj.git")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Move(old, moved); err != nil {
+		t.Fatalf("Move() error: %v", err)
+	}
+	if got := entries(t, dir); len(got) != 1 || got[0] != "Proj.git" {
+		t.Errorf("folder holds %v, want [Proj.git]", got)
+	}
+}
+
 func TestMoveMissingSource(t *testing.T) {
 	dir := t.TempDir()
 	err := file.Move(filepath.Join(dir, "none"), filepath.Join(dir, "new"))

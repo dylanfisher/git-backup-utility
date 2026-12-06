@@ -49,6 +49,7 @@ func TestRunSkipsAGitHubWikiWithNoRepository(t *testing.T) {
 		Git:          r,
 		CacheRoot:    filepath.Join(dir, "mirrors"),
 		LockPath:     filepath.Join(dir, "run.lock"),
+		StatePath:    filepath.Join(dir, "state.json"),
 		Sources:      []core.Source{github.New(s.opts)},
 		Destinations: []core.Destination{dst},
 		Concurrency:  2,
