@@ -36,9 +36,11 @@ owner, glob, fork or archived filter, and one place for every filter keeps them 
 
 **Each repo.** The host is the clone URL's host, lowercased (`github.com`); the owner is
 `owner.login` and the name is `name`, case kept. The clone URL is `clone_url`, which must be an
-`http(s)` URL ending in `.git`, with no user info, query or fragment, on the source's git host:
-`github.com` for `api.github.com`, or the host the source is configured with. The token goes to
-that host when the repo is fetched, and an API response must not choose where. A repo whose URL
+`https` URL ending in `.git`, with no user info, query or fragment, on the source's git host:
+`github.com` for `api.github.com`, or the host the source is configured with. Plain `http` is
+accepted only when the API URL is `http` too, as only a test's is. Every repo names the
+source's credential, with username `x-access-token`, so the token goes to that host when the
+repo is fetched (0007), and an API response must not choose where. A repo whose URL
 breaks a rule fails the listing, and the source's other repos are still returned. The ID is `<host>/<GitHub repo ID>`, so a renamed repo keeps it. The
 default branch is `default_branch`, the short name; the run checks that the fetch brought it
 before pointing `HEAD` there (0004).
@@ -82,9 +84,8 @@ listing. No error or log line carries the token.
 
 ## Consequences
 
-The CLI builds the source, but until named credentials are wired to it (plan step 2c) its token
-getter fails with an error naming the credential, so a github source fails its listing. GitHub
-Enterprise Server would need an API URL key; the source already takes the API root as an
+The CLI builds the source with a token getter that resolves the named credential; one the
+config doesn't define fails the listing with an error naming it. GitHub Enterprise Server would need an API URL key; the source already takes the API root as an
 option. A repo that becomes archived, or that a filter change leaves out, is no longer listed,
 which the state step (2d) will read as gone upstream; its backup is kept either way (0004).
 
@@ -94,3 +95,6 @@ which the state step (2d) will read as gone upstream; its backup is kept either 
   fragment, and the wiki's URL is built from the parsed path. A repeated next page fails the
   listing. Redirects stay on the same scheme and host. A huge `retry-after` can't wrap around
   into a short wait.
+- 2026-12-05: step 2c. Every listed repo names the source's credential for the run's git. A
+  clone URL must be https, or http only when the API URL is: the token would otherwise cross
+  the network unencrypted. The CLI's token getter resolves the named credential.

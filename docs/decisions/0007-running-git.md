@@ -50,7 +50,24 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
 - Credentials reach git through a credential helper that reads the token from an environment
   variable set only on that child process. The helper list is reset first, so the user's own
   helper (the macOS keychain helper, for one) neither answers for gbu nor stores its token.
-  Remote URLs stored in repos never contain a token.
+  Remote URLs stored in repos never contain a token. In detail: `Runner.WithCredential` in
+  `internal/lib/git` returns a runner whose every git gets `-c credential.helper=` (an empty
+  value empties the list, including helpers from the repository's own config) and then
+  `-c credential.<scheme>://<host>.helper=<helper>`, and the username and password in two
+  environment variables. The helper is a shell snippet that answers only `get`, printing the
+  two variables, so the arguments hold the snippet, never the secret. The helper is scoped to
+  one scheme and host, so git doesn't call it for any other, a redirect's target included. A
+  username or password holding a line break or NUL, which git's credential protocol can't
+  carry, is refused. Fetch, `ls-remote` and push all go through the same runner.
+- Which repo gets which credential: `core.Repo.Auth` names a credential and the username to
+  send, never the secret, since the summary and log lines print repos. The cache resolves the
+  name through the run's `Credentials` when it fetches, and scopes it to the clone URL's
+  scheme and host. A source sets `Auth` only on repos whose clone URL is on a host it trusts
+  with the credential: a `github` source on every repo, because it already refuses clone URLs
+  off its git host ([0011](0011-github-source.md)). A `list` source sets none, so its repos
+  fetch without a token (public https repos, or ssh with the user's keys); a `credential` key
+  for list sources can come when someone needs one. A repo whose credential can't be resolved,
+  or whose clone URL isn't http(s), fails on its own before git runs.
 - Tests may run the real `git` against repos under `t.TempDir()`. No test touches the network
   (AGENTS.md).
 
@@ -66,6 +83,12 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   which works on gits older than 2.32 — rejected: it also changes `HOME` for everything git
   starts, such as curl's `~/.netrc` lookup and `~` in paths, and it would need a second code
   path by version. Requiring 2.32 costs only users of the oldest Xcode 13 tools an update.
+- **The token resolved by the source and carried on `Repo`, or a per-repo token func** —
+  rejected: a `Repo` is printed in the summary and in tests' failure messages, and a closure
+  or value there would be one `%+v` from a log line.
+- **An unscoped helper that checks the host itself** — rejected: git's own
+  `credential.<url>.*` matching does it, and a test shows git then sends nothing to another
+  host or a redirect's target.
 - **SIGKILL on cancel** — rejected: git gets no chance to remove `.lock` files, and a stale ref
   lock fails every later fetch into that repo until someone deletes it.
 
@@ -87,3 +110,8 @@ user's own credential helper isn't consulted.
 - 2026-12-05: step 1b review. git runs in its own session, so ssh can't stop a run with a
   prompt; transports are limited with `GIT_ALLOW_PROTOCOL`; paths must be absolute and ref
   transactions stay under `refs/`; noted the `safe.directory` consequence.
+- 2026-12-05: step 2c. Settled the helper's form (reset, then one helper scoped to the clone
+  URL's scheme and host, values in the child's environment) and how a repo names its
+  credential (`Repo.Auth`, resolved at fetch time). List sources send no credential. Known
+  limit: when a `list` source and a `github` source list the same clone URL, the first listed
+  wins, so a list source named first fetches that repo without the token.
