@@ -31,6 +31,9 @@ type Summary struct {
 	Finished time.Time
 	// DryRun is true when nothing was fetched or written.
 	DryRun bool
+	// ArchiveCutoff is the date before which the run removed archive refs, or a dry run
+	// would have (record 0004); zero when archive refs are kept forever.
+	ArchiveCutoff time.Time
 	// Canceled is true when the run's context was canceled with work left unfinished. Repos and
 	// destinations it never reached are StatusSkipped; those it was working on are
 	// StatusFailed with an error wrapping the context's. A cancel that lands after every step
@@ -107,6 +110,9 @@ type RepoResult struct {
 	Archived []ArchivedRef
 	// Changed is how many branches and tags the run created, moved or deleted in the cache.
 	Changed int
+	// ArchivesRemoved lists the archive refs the run removed from the cache because they
+	// were dated before Summary.ArchiveCutoff; in a dry run, those it would remove.
+	ArchivesRemoved []ArchivedRef
 	// MovedFrom is the repo's old cache folder, relative to the cache root, when the run moved
 	// it there because the repo was renamed upstream; empty otherwise.
 	MovedFrom string
@@ -139,6 +145,10 @@ type DestResult struct {
 	// Left describes an old copy the rename left in place, as the destination names it, or
 	// the old place for a destination that isn't a Renamer; empty otherwise.
 	Left string
+	// ArchivesRemoved lists the archive refs the run removed from this destination's copy
+	// because they were dated before Summary.ArchiveCutoff; in a dry run, those it would
+	// remove.
+	ArchivesRemoved []ArchivedRef
 	// renameFailed marks a failed Status that came from Rename: the copy is still at its old
 	// place, and Update never ran.
 	renameFailed bool

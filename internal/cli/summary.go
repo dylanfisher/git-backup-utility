@@ -20,6 +20,9 @@ func summary(s core.Summary) string {
 		what = "dry run"
 	}
 	fmt.Fprintf(&b, "gbu %s started %s\n", what, s.Started.Format(time.RFC3339))
+	if !s.ArchiveCutoff.IsZero() {
+		fmt.Fprintf(&b, "archive refs dated before %s are removed\n", s.ArchiveCutoff.UTC().Format(time.RFC3339))
+	}
 	for _, src := range s.Sources {
 		if src.Err != nil {
 			fmt.Fprintf(&b, "source %s: failed after %d %s: %s\n", src.Name, src.Listed, plural(src.Listed, "repo"), indent(src.Err))
@@ -52,6 +55,19 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 			dests[i] = d.Name
 		}
 		fmt.Fprintf(b, "would back up %s to %s\n", name, strings.Join(dests, ", "))
+		for _, a := range r.ArchivesRemoved {
+			fmt.Fprintf(b, "  would remove %s from the cache\n", a.Archive)
+		}
+		for _, d := range r.Destinations {
+			for _, a := range d.ArchivesRemoved {
+				fmt.Fprintf(b, "  would remove %s from destination %s\n", a.Archive, d.Name)
+			}
+		}
+		for _, d := range r.Destinations {
+			if d.Status == core.StatusFailed {
+				fmt.Fprintf(b, "  destination %s: failed: %s\n", d.Name, indent(d.Err))
+			}
+		}
 		return
 	case core.StatusFailed:
 		fmt.Fprintf(b, "%s: failed: %s\n", name, indent(r.Err))
@@ -67,6 +83,14 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 	}
 	if r.MovedFrom != "" {
 		fmt.Fprintf(b, "  renamed upstream from %s; moved the cache\n", r.MovedFrom)
+	}
+	if n := len(r.ArchivesRemoved); n > 0 {
+		fmt.Fprintf(b, "  removed %d archive %s from the cache\n", n, plural(n, "ref"))
+	}
+	for _, d := range r.Destinations {
+		if n := len(d.ArchivesRemoved); n > 0 {
+			fmt.Fprintf(b, "  destination %s: removed %d archive %s\n", d.Name, n, plural(n, "ref"))
+		}
 	}
 	// Moves happen before the fetch, so they are reported even for a repo that failed.
 	for _, d := range r.Destinations {
@@ -93,11 +117,17 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 // totals counts a run's outcomes for the summary's last line.
 type totals struct {
 	repos, ok, failed, skipped, planned, archived, destFailed int
+	// removed counts the archive refs removed, or a dry run would remove, in every place.
+	removed int
 }
 
 func (t *totals) add(r core.RepoResult) {
 	t.repos++
 	t.archived += len(r.Archived)
+	t.removed += len(r.ArchivesRemoved)
+	for _, d := range r.Destinations {
+		t.removed += len(d.ArchivesRemoved)
+	}
 	switch r.Status {
 	case core.StatusOK:
 		t.ok++
@@ -139,8 +169,12 @@ func (t totals) line(s core.Summary) string {
 	outcome := runOutcome(s.Canceled, s.Failed())
 	took := s.Finished.Sub(s.Started).Round(100 * time.Millisecond)
 	if s.DryRun {
-		return fmt.Sprintf("dry run %s: %d of %d %s would be backed up; nothing was written\n",
-			outcome, t.planned, t.repos, plural(t.repos, "repo"))
+		removal := ""
+		if !s.ArchiveCutoff.IsZero() {
+			removal = fmt.Sprintf("%d archive %s would be removed; ", t.removed, plural(t.removed, "ref"))
+		}
+		return fmt.Sprintf("dry run %s: %d of %d %s would be backed up; %snothing was written\n",
+			outcome, t.planned, t.repos, plural(t.repos, "repo"), removal)
 	}
 	parts := []string{fmt.Sprintf("%d %s", t.repos, plural(t.repos, "repo")), fmt.Sprintf("%d ok", t.ok)}
 	if t.failed > 0 {
@@ -156,6 +190,9 @@ func (t totals) line(s core.Summary) string {
 		parts = append(parts, fmt.Sprintf("%d %s failed to list", failed, plural(failed, "source")))
 	}
 	parts = append(parts, fmt.Sprintf("%d %s archived", t.archived, plural(t.archived, "ref")))
+	if !s.ArchiveCutoff.IsZero() {
+		parts = append(parts, fmt.Sprintf("%d archive %s removed", t.removed, plural(t.removed, "ref")))
+	}
 	return fmt.Sprintf("run %s: %s, in %v\n", outcome, strings.Join(parts, ", "), took)
 }
 

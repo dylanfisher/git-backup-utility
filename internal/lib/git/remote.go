@@ -213,6 +213,10 @@ func (r *Runner) RemoteRefs(ctx context.Context, remote string, opts RemoteRefsO
 	}
 	out, err := r.Run(ctx, Cmd{Args: append(args, endOfOptions, remote)})
 	if err != nil {
+		var gerr *Error
+		if errors.As(err, &gerr) && notFound(gerr.Stderr) {
+			gerr.notFound = true
+		}
 		return nil, err
 	}
 	refs := map[string]string{}

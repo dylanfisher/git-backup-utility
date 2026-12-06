@@ -46,3 +46,17 @@ func TestDefaultBranchOfMissingRemote(t *testing.T) {
 		}
 	}
 }
+
+// RemoteRefs of a remote that has no repository is ErrNotFound too, so a dry run of the
+// archive retention finds nothing to remove at a target not made yet.
+func TestRemoteRefsOfMissingRemote(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	missing := filepath.Join(t.TempDir(), "missing.git")
+
+	_, err := r.RemoteRefs(t.Context(), missing, git.RemoteRefsOptions{})
+
+	if !errors.Is(err, git.ErrNotFound) {
+		t.Errorf("RemoteRefs(%s) = %v, want ErrNotFound", missing, err)
+	}
+}

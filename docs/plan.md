@@ -165,7 +165,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
       Records: 0003. Verify: through a fake command runner; the secret never appears in
       arguments, logs or errors.
-- [x] **3d Run hooks** `eba6d5f` (after 3a). `on_failure` and `on_success` commands in the config, run with
+- [x] `eba6d5f` **3d Run hooks** (after 3a). `on_failure` and `on_success` commands in the config, run with
       the summary in environment variables (enough for `osascript`, an `ntfy` curl, or a ping to
       a dead-man's-switch service such as healthchecks.io, which is what catches a schedule that
       never fires). Records: a new one, numbered by the orchestrator. Verify: each runs only on
@@ -180,7 +180,8 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       to try, the README says the Linux schedule and keyring are covered by tests only.
 
 **Gate:** `./scripts/check`.
-**Result:** —
+**Result:** built and merged (3a `8aa6b62`, 3b `3d51144`, 3c `a20bbdb`, 3d `eba6d5f`); the owner
+  checks on mbp2015 and Linux are still to do.
 
 ## Phase 4 — Remote destinations and restore
 
@@ -190,7 +191,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       push to a `file://` bare repo; the archived refs arrive and `refs/gbu/incoming/` doesn't; a
       branch deleted upstream is gone at the target and present under the archive; a missing
       target fails with a clear message.
-- [x] **4b ∥ `s3` destination.** `977d435` `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
+- [x] `977d435` **4b ∥ `s3` destination.** `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
       bare-repo files, new packs only (multipart for large ones), then one generated
       `packed-refs` object and `HEAD`, written last; a renamed repo is copied to its new prefix
       server-side, and the old prefix is removed once the new one is complete; `endpoint`,
@@ -200,7 +201,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       fake on `httptest`; an upload interrupted between packs and refs leaves the previous
       snapshot intact; a rename interrupted mid-copy leaves the old prefix whole; the configured
       endpoint and path style reach the fake.
-- [x] **4c Restore** `07fabb1` (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
+- [x] `07fabb1` **4c Restore** (after 4a, 4b). `gbu restore <repo> --to <path> [--from <destination>]` for
       each kind, plus `--before <date>` to list archived refs. Verify: a round trip per
       destination kind; the restored repo passes `git fsck`, matches the source's refs and
       archive refs, and has the source's default branch checked out.
@@ -209,29 +210,31 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       (B2 or MinIO), to confirm the checksum setting in 0008.
 
 **Gate:** `./scripts/check`, plus the restore round trips.
-**Result:** —
+**Result:** built and merged (4a `508bd90`, 4b `977d435`, 4c `07fabb1`); restore round trips pass
+  for local, git and the S3 fake; the real-bucket check is still to do.
 
 ## Phase 5 — Integrity and maintenance
 
-- [x] **5a ∥ `gbu verify`.** `3031beb` `git fsck` on the cache and on `local` destinations; for `s3`, checks
+- [x] `3031beb` **5a ∥ `gbu verify`.** `git fsck` on the cache and on `local` destinations; for `s3`, checks
       that every object the refs need is present; for every kind, including `git`, compares the
       destination's refs with the cache's. Verify: corrupt a temp repo and an S3 fake, move a ref
       at a `git` target, and expect all three to be reported.
-- [x] **5b ∥ Cache repack.** `063b39c` Repack on a configurable interval, with `git repack --geometric`
+- [x] `063b39c` **5b ∥ Cache repack.** Repack on a configurable interval, with `git repack --geometric`
       where the git version has it, so a repack rewrites the small packs and S3 doesn't take the
       whole repo again. S3 sync uploads the new pack,
       updates refs, then deletes the packs nothing references. Records: amends 0004 and 0005.
       Verify: the destination's object count stays bounded over repeated repacks, and `verify`
       passes after each one.
-- [x] **5c ∥ Git LFS.** `8ced574` When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
+- [x] `8ced574` **5c ∥ Git LFS.** When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
       into the cache and carry it to destinations. Without `git-lfs`, warn once per repo. Verify:
       skipped (with the reason logged) when `git-lfs` isn't on the test machine.
-- [ ] **5d Archive retention** (after 5b). An optional policy for `refs/gbu/archive/*` (for example,
+- [x] `19f365c` **5d Archive retention** (after 5b). An optional policy for `refs/gbu/archive/*` (for example,
       keep 90 days). The default stays keep-forever. Records: amends 0004. Verify: with the
       injected clock; `--dry-run` lists what would be removed.
 
 **Gate:** `./scripts/check`.
-**Result:** —
+**Result:** built and merged (5a `3031beb`, 5b `063b39c`, 5c `8ced574`, 5d `19f365c`); real git-lfs,
+  real buckets and old-git repacks are owner checks.
 
 ## Phase 6 — First release
 
@@ -240,11 +243,11 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       so `gbu version` falls back to the module version from `debug.ReadBuildInfo`. The owner
       tags and publishes. Verify: the darwin/amd64 binary runs `gbu version` on mbp2015 (owner
       check).
-- [x] **6b ∥ Docs.** `08d3fbf` README usage, a config reference generated from the key table (record 0006),
+- [x] `08d3fbf` **6b ∥ Docs.** README usage, a config reference generated from the key table (record 0006),
       recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token, a
       dead-man's-switch ping, and installing the unsigned macOS binary past Gatekeeper.
       Verify: a check step fails when the generated reference is out of date.
-- [x] **6c ∥ Stored shapes after 1.0.** `d036840` The Pre-release boundary lets gbu discard state that
+- [x] `d036840` **6c ∥ Stored shapes after 1.0.** The Pre-release boundary lets gbu discard state that
       doesn't match; a released gbu can't. Decide and record how the config, the state file, the
       S3 layout and the `refs/gbu/` namespaces change after `1.0.0` (a version field in the
       state, at least), and build what that record needs. Records: a new one, numbered by the
@@ -255,7 +258,8 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 - [ ] **Owner:** delete the Pre-release boundary in AGENTS.md, bump to `1.0.0` when ready.
 
 **Gate:** `./scripts/check`.
-**Result:** —
+**Result:** built and merged (6a `6717204`, 6b `08d3fbf`, 6c `d036840`); the two weeks of
+  scheduled runs, restore drills and the 1.0.0 bump are the owner's.
 
 ## Later
 
@@ -369,3 +373,8 @@ One line per entry, dated, newest last.
   -update`), `docs/recipes.md` holds the seven recipes, and the README covers usage and release
   binaries. Facts the builder couldn't confirm from code are owner checks (Gatekeeper on current
   macOS, B2 lifecycle naming, Gitea push-to-create, Actions versions).
+- 2026-12-05: 5d merged after review (PASS, no fixes): `archive_days` (7 to 36500, absent keeps
+  forever) removes archive refs whose name dates before the run start less the days, from the
+  cache first and then each destination that updated; names gbu didn't write are kept with a
+  warning. `--dry-run` lists removals per place and reads destinations to do so. Disk space isn't
+  reclaimed. Phases 3 to 6 are built; owner checks remain.

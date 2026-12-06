@@ -39,6 +39,12 @@ old objects, and how a rename stopped partway recovers.
   moves or deletes without keeping the old commit, decided by `core.PlanTarget` as for the
   `git` kind. Its old commits stay reachable because the update never deletes an object. An
   archive ref the bucket holds at another commit fails the update before anything is written.
+  An update never drops an archive ref the bucket holds, whatever the cache lacks; only the
+  archive retention does ([0004](0004-run-and-mirror-cache.md)), after the update, by writing
+  `packed-refs` once more without the expired ones. It first checks that `packed-refs` holds
+  each at the object the run listed, and writes nothing otherwise. It deletes no object:
+  what only those refs reached stays in its packs, which the cache's repack keeps, so prune
+  never finds them deletable.
   Other refs, such as `refs/pull/*`, follow the cache as a mirror: one the cache no longer has
   is dropped from `packed-refs`. `HEAD` is the cache's `HEAD` file, copied as it is.
 - **Reading the bucket's `packed-refs`** is strict: each line is a comment, a 40- or 64-digit
@@ -148,5 +154,7 @@ bucket and a B2 or MinIO one, as an owner check.
 - 2026-12-05: step 5b review. The index is read with verify's parser, not `git show-index`;
   a damaged index fails the update naming its key; recorded the re-downloaded indexes, what
   `cat-file` proves, and what verify reports after a stopped delete.
+- 2026-12-05: step 5d. The archive retention removes expired archive refs from
+  `packed-refs`, after the update, and deletes no object.
 - 2026-12-05: merge with step 6c. Prune deletes only the names gbu writes itself, as
   [0022](0022-stored-shapes.md) asks of an older gbu.

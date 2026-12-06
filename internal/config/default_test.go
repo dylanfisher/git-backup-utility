@@ -61,9 +61,10 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 				AccessKeyID: "aws-key-id", SecretAccessKey: "aws-secret-key",
 			}},
 		},
-		Concurrency:    4,
-		RepackInterval: 7 * 24 * time.Hour,
-		Schedule:       Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},
+		Concurrency:      4,
+		RepackInterval:   7 * 24 * time.Hour,
+		ArchiveRetention: 365 * 24 * time.Hour,
+		Schedule:         Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},
 		Credentials: []Credential{
 			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
 			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},

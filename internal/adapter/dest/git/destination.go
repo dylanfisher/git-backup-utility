@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	_ core.Destination = (*Destination)(nil)
-	_ core.Renamer     = (*Destination)(nil)
-	_ core.Verifier    = (*Destination)(nil)
+	_ core.Destination   = (*Destination)(nil)
+	_ core.Renamer       = (*Destination)(nil)
+	_ core.Verifier      = (*Destination)(nil)
+	_ core.ArchivePruner = (*Destination)(nil)
 )
 
 // archiveRefspec pushes archive refs without "+" and without prune: an archive ref is only
@@ -199,6 +200,31 @@ func (d *Destination) verify(ctx context.Context, remote, cachePath string) erro
 		return err
 	}
 	return core.CompareRefs(cache, target)
+}
+
+// RemoveArchives deletes archives at repo's target for the archive retention (record 0004),
+// with pushes of deletions from the cache repo at cachePath, in batches of refspecs, each one
+// atomic push. A run stopped between batches leaves the rest for the next run. The pushes
+// check no lease: an archive ref never changes once written.
+func (d *Destination) RemoveArchives(ctx context.Context, repo core.Repo, cachePath string, archives []core.ArchivedRef) error {
+	specs := make([]string, len(archives))
+	for i, a := range archives {
+		if !strings.HasPrefix(a.Archive, core.RefsArchive) {
+			return fmt.Errorf("git destination %s: %s is not an archive ref", d.name, a.Archive)
+		}
+		specs[i] = ":" + a.Archive
+	}
+	remote, g, err := d.target(ctx, repo)
+	if err != nil {
+		return err
+	}
+	err = d.batches(specs, func(batch []string) error {
+		return g.Push(ctx, cachePath, remote, batch, false)
+	})
+	if err != nil {
+		return fmt.Errorf("git destination %s: %s: %w", d.name, libgit.WithoutUserinfo(remote), err)
+	}
+	return nil
 }
 
 // pushLFS pushes the cache's LFS objects to remote's LFS server with g, on every update, since
