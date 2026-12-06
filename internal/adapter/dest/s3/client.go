@@ -19,10 +19,24 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
-// partSize is the size of each part of a multipart upload, and the size above which a file
-// goes up in parts. At 64 MiB the 10,000 parts S3 allows hold a 640 GB pack, and a failed part
+// partSize is the smallest part of a multipart upload, and the size above which a file goes up
+// in parts. 64 MiB parts cover a 625 GiB file in the 10,000 parts S3 allows, and a failed part
 // costs little to send again.
 const partSize = 64 << 20
+
+// maxParts is the most parts S3 takes in one multipart upload.
+const maxParts = 10000
+
+// sizeOfParts returns the part size for a file of size bytes: d.partSize, or for a file too
+// large for maxParts of those, the smallest whole number of MiB that fits it in maxParts.
+func (d *Destination) sizeOfParts(size int64) int64 {
+	const mib = 1 << 20
+	need := (size + maxParts - 1) / maxParts
+	if need <= d.partSize {
+		return d.partSize
+	}
+	return (need + mib - 1) / mib * mib
+}
 
 // abortTimeout bounds the request that abandons a failed multipart upload. It runs even when
 // the run was canceled, so the parts don't stay in the bucket, billed, until a lifecycle rule
@@ -142,8 +156,9 @@ func (d *Destination) putParts(ctx context.Context, c *s3.Client, key string, f 
 		return err
 	}
 	var parts []types.CompletedPart
-	for n, off := int32(1), int64(0); off < size; n, off = n+1, off+d.partSize {
-		length := min(d.partSize, size-off)
+	part := d.sizeOfParts(size)
+	for n, off := int32(1), int64(0); off < size; n, off = n+1, off+part {
+		length := min(part, size-off)
 		res, err := c.UploadPart(ctx, &s3.UploadPartInput{
 			Bucket: &d.opts.Bucket, Key: &key, UploadId: up.UploadId, PartNumber: aws.Int32(n),
 			Body: io.NewSectionReader(f, off, length), ContentLength: aws.Int64(length),

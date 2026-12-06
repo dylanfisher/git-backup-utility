@@ -107,6 +107,13 @@ func (f *fakeS3) keys(prefix string) []string {
 	return out
 }
 
+// setObject stores b as key, as another writer of the bucket could.
+func (f *fakeS3) setObject(key string, b []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.objects[key] = b
+}
+
 // object returns the content of key, and whether it exists.
 func (f *fakeS3) object(key string) ([]byte, bool) {
 	f.mu.Lock()

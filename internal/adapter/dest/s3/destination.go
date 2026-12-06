@@ -79,8 +79,11 @@ func New(opts Options) *Destination {
 func (d *Destination) Name() string { return d.opts.Name }
 
 // Update brings repo's objects in the bucket up to date with the cache repo at cachePath. It
-// uploads the pack files and loose objects the bucket lacks, each pack before its index, then
-// one packed-refs object generated from the cache's refs, then the cache's HEAD. A run stopped
+// uploads the pack files and loose objects the bucket lacks, every index after the packs, then
+// one packed-refs object generated from the cache's refs, then the cache's HEAD. A pack is
+// sent again when the bucket's copy has another size, or when its name isn't its checksum,
+// and its index goes with it. A packed-refs object in the bucket that isn't exactly git's
+// format fails the update before anything is written. A run stopped
 // before packed-refs leaves the previous snapshot's refs, whose objects are all still there:
 // an update never deletes an object. The refs are the cache's, staging left out, plus the
 // archive refs the bucket holds and the cache lacks, as a rebuilt cache does, plus an archive
@@ -115,18 +118,39 @@ func (d *Destination) update(ctx context.Context, prefix, cachePath string) erro
 	if err != nil {
 		return err
 	}
-	first, last, err := objectFiles(cachePath)
+	loose, packs, err := objectFiles(cachePath)
 	if err != nil {
 		return err
 	}
-	for _, files := range [][]objectFile{first, last} {
-		for _, o := range files {
-			if size, ok := have[o.rel]; ok && size == o.size {
-				continue
-			}
-			if err := d.putFile(ctx, c, prefix+o.rel, filepath.Join(cachePath, filepath.FromSlash(o.rel)), o.size); err != nil {
+	put := func(o objectFile) error {
+		return d.putFile(ctx, c, prefix+o.rel, filepath.Join(cachePath, filepath.FromSlash(o.rel)), o.size)
+	}
+	for _, o := range loose {
+		// A loose object's name is the hash of its content.
+		if size, ok := have[o.rel]; !ok || size != o.size {
+			if err := put(o); err != nil {
 				return err
 			}
+		}
+	}
+	var indexes []objectFile
+	for _, p := range packs {
+		size, ok := have[p.pack.rel]
+		sent := !ok || size != p.pack.size || !p.named
+		if sent {
+			if err := put(p.pack); err != nil {
+				return err
+			}
+		}
+		// A pack sent again takes its index with it, so the bucket never pairs a new pack
+		// with an old index.
+		if size, ok := have[p.index.rel]; sent || !ok || size != p.index.size {
+			indexes = append(indexes, p.index)
+		}
+	}
+	for _, o := range indexes {
+		if err := put(o); err != nil {
+			return err
 		}
 	}
 	if packed := packRefs(refs); packed != string(oldPacked) {

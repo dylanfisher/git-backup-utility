@@ -144,8 +144,9 @@ func (s3Prefix) decode(d *decoder, path string, n *node) (any, bool) {
 const schemeHTTPS = "https"
 
 // endpointURL is an http:// or https:// URL with a host and nothing after its path. Plain http
-// is allowed for a store on the local network, such as MinIO: requests are signed, so the
-// secret key never crosses the wire.
+// is allowed for a store on the local network, such as MinIO. Requests are signed, so the
+// secret key never crosses the wire, but the access key ID and the data do, in cleartext
+// (record 0017).
 type endpointURL struct{}
 
 func (endpointURL) describe() string { return "a URL" }

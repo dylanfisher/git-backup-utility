@@ -20,33 +20,56 @@ old objects, and how a rename stopped partway recovers.
   (git works without them), no `refs/` folder, since a bucket has no empty folders. A
   downloaded prefix becomes a repo once `refs/` is created in it; restore (plan step 4c)
   does that.
-- **Update order.** Loose objects and packs first, each pack's `.idx` only after its `.pack`,
-  then `packed-refs`, then `HEAD`. An object already in the bucket with the same size is
-  skipped: pack and loose object names are hashes of their content. A pack whose `.idx` the
-  cache doesn't have yet is one git is still writing, and is skipped. `packed-refs` and `HEAD`
-  are written only when their content changed.
+- **Update order.** Loose objects and packs first, every `.idx` after the packs, then
+  `packed-refs`, then `HEAD`. `packed-refs` and `HEAD` are written only when their content
+  changed.
+- **What counts as already there.** A loose object of the same size is skipped: its name is
+  the hash of its content. A pack is skipped only when the bucket's copy has the same size
+  and the pack's name is the checksum in its last 20 or 32 bytes, a hash of the whole file;
+  every git gbu supports names the packs it writes that way, for fetch and repack alike, so
+  the check is a read of a few bytes, with no request. A pack named otherwise could hold
+  other bytes under the same name, so it is sent on every update. A pack sent again always
+  takes its `.idx` with it, so the bucket never pairs a new pack with an old index. An
+  `.idx` whose pack is missing from the cache fails the update: the cache is damaged or in
+  the middle of a write.
 - **Refs.** `packed-refs` is sorted by name with the `sorted` trait and no peeled lines. It
   holds every ref of the cache but the staging refs, plus the archive refs the bucket holds and
   the cache lacks, plus an archive ref for each branch or tag of the bucket's that the update
   moves or deletes without keeping the old commit, decided by `core.PlanTarget` as for the
   `git` kind. Its old commits stay reachable because the update never deletes an object. An
   archive ref the bucket holds at another commit fails the update before anything is written.
-  `HEAD` is the cache's `HEAD` file, copied as it is.
+  Other refs, such as `refs/pull/*`, follow the cache as a mirror: one the cache no longer has
+  is dropped from `packed-refs`. `HEAD` is the cache's `HEAD` file, copied as it is.
+- **Reading the bucket's `packed-refs`** is strict: each line is a comment, a 40- or 64-digit
+  lowercase object ID and a ref under `refs/`, or a peeled `^<oid>` line after a ref. Anything
+  else, or a ref listed twice, fails the update before anything is written, because what it
+  holds decides which archive refs the bucket keeps.
+- **One machine per bucket prefix.** `packed-refs` is written without a conditional write,
+  since S3-compatible stores differ in support for one. Two machines updating the same repo
+  race: the last writer wins, and archive refs only the loser added drop out of `packed-refs`
+  while their objects stay in the bucket. Run gbu against a given bucket and prefix from one
+  machine.
 - **No deletion during an update.** Old packs after a repack, and objects no ref reaches, stay.
   Deleting them belongs to plan step 5b, which must keep every object an archive ref in the
   bucket reaches, including ones only the bucket has after the cache was rebuilt.
-- **Large files** go up as multipart uploads of 64 MiB parts, each part read from its own
-  section of the file. A failed part or completion aborts the upload, so no partial object
-  appears under the pack's name. A run killed outright leaves its parts in the bucket until a
-  lifecycle rule removes them.
-- **Rename.** A prefix holds a copy when it has `packed-refs`. A rename copies every object of
-  the old prefix with CopyObject, `packed-refs` then `HEAD` last, then deletes the old prefix,
-  `HEAD` and `packed-refs` first, one DeleteObject each. Stopped while copying, the old prefix
-  is whole and the new one has objects but no `packed-refs`; the next rename copies over them.
-  Stopped while deleting, the new prefix is whole and the old one has objects but no refs; the
-  next rename finishes the delete. Nothing at the old prefix, or objects without
-  `packed-refs` at both, is `fs.ErrNotExist`; a new prefix with `packed-refs` already is
+- **Large files** go up as multipart uploads, each part read from its own section of the
+  file. A part is 64 MiB, or for a file over 625 GiB the smallest whole number of MiB that
+  fits it in S3's 10,000 parts. A failed part or completion aborts the upload, so no partial
+  object appears under the pack's name. A run killed outright leaves its parts in the bucket
+  until a lifecycle rule removes them.
+- **Rename.** A prefix holds a copy when it has `HEAD`: an update and a copy write it last,
+  and a delete removes it first. A rename copies every object of the old prefix with
+  CopyObject, `packed-refs` then `HEAD` last, then deletes the old prefix, `HEAD` and
+  `packed-refs` first, one DeleteObject each. Stopped while copying, at any point before
+  `HEAD`, the old prefix is whole and the new one has no `HEAD`; the next rename copies every
+  object again over it. Stopped while deleting, the new prefix is whole and the old one has
+  no `HEAD`; the next rename finishes the delete. Nothing at the old prefix, or objects
+  without `HEAD` at both, is `fs.ErrNotExist`; a new prefix with `HEAD` already is
   `fs.ErrExist`, and nothing changes.
+- **Plain `http://` endpoints** are allowed, for a MinIO on the local network. SigV4 never
+  sends the secret key, but the access key ID, the repos' names and their contents cross the
+  network in cleartext, and a captured request can be replayed within the signature's
+  validity window. Use `https://` for anything off the local network.
 - **Credentials** are resolved once, on the first request, so a missing credential fails the
   update with its own name before any request is sent. Only the default chain reads the SDK's
   environment variables and `~/.aws` files.
@@ -58,6 +81,14 @@ old objects, and how a rename stopped partway recovers.
 - **Deleting the old prefix's objects before its refs** — rejected: a delete stopped partway
   would leave refs pointing at objects that are gone, and the prefix would still look like a
   copy, so the next rename would refuse with `fs.ErrExist`.
+- **`packed-refs` as the mark of a whole copy** — rejected: it is written before `HEAD` and
+  deleted after it, so a copy stopped between the two, or a delete stopped between them,
+  would leave both prefixes looking whole and wedge every later rename on `fs.ErrExist`.
+- **Comparing the bucket's ETag or a stored SHA-256 with the local file** — rejected: an ETag
+  is the MD5 only for single-part uploads without KMS encryption, and stores differ; a stored
+  hash needs a HeadObject per pack on every update, and either way every local pack would be
+  read in full on every run. The pack's own trailing checksum answers the same question from
+  a few bytes.
 - **DeleteObjects in batches** — rejected for now: the call needs a checksum header, which is
   where S3-compatible stores differ ([0008](0008-s3-via-aws-sdk-go-v2.md)). A repo has few
   objects, since the cache stores each fetch as one pack.

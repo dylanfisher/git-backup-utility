@@ -203,6 +203,43 @@ func TestRenameInterruptedMidDelete(t *testing.T) {
 	}
 }
 
+// A rename stopped between packed-refs and HEAD, in its copy or in its delete, is finished by
+// the next one.
+func TestRenameInterruptedBetweenRefs(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, op, key string }{
+		{"copy stopped before HEAD", "CopyObject", newPrefix + "HEAD"},
+		{"delete stopped before packed-refs", "DeleteObject", repoPrefix + "packed-refs"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			fake := newFakeS3(t)
+			d := newDest(t, f, fake)
+			if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+				t.Fatal(err)
+			}
+			before := contents(fake, repoPrefix)
+			to := f.repo
+			to.Name = "proj2"
+			fake.setFail(func(op, key string) bool { return op == tt.op && key == tt.key })
+			if _, err := d.Rename(t.Context(), f.repo, to); err == nil {
+				t.Fatal("rename with a failing request succeeded")
+			}
+			fake.setFail(nil)
+			if left, err := d.Rename(t.Context(), f.repo, to); err != nil || left != "" {
+				t.Fatalf("rename after the interrupted one = %q, %v", left, err)
+			}
+			if got := contents(fake, newPrefix); !maps.Equal(got, before) {
+				t.Errorf("new prefix holds %v", slices.Sorted(maps.Keys(got)))
+			}
+			if left := fake.keys(repoPrefix); len(left) != 0 {
+				t.Errorf("old prefix still holds %v", left)
+			}
+		})
+	}
+}
+
 func checkNoWrites(t *testing.T, fake *fakeS3) {
 	t.Helper()
 	for _, op := range fake.ops() {
