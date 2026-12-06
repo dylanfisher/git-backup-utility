@@ -1,13 +1,16 @@
 package launchd
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/command/commandtest"
@@ -75,7 +78,7 @@ func TestInstallWritesThePlistAndLoadsIt(t *testing.T) {
 			home := t.TempDir()
 			r := &commandtest.Runner{Respond: loadedWhen(false)}
 
-			if err := New(home, uid, r).Install(t.Context(), job(tc.every)); err != nil {
+			if err := New(home, uid, r, &instantClock{}).Install(t.Context(), job(tc.every)); err != nil {
 				t.Fatal(err)
 			}
 
@@ -96,23 +99,103 @@ func TestInstallWritesThePlistAndLoadsIt(t *testing.T) {
 }
 
 // launchctl bootstrap refuses a label that is already loaded, so a reinstall unloads first.
+// bootout can return before launchd has unloaded the agent, and bootstrap then fails with
+// "Input/output error", so Install waits for print to report it gone.
 func TestInstallUnloadsALoadedAgentFirst(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	r := &commandtest.Runner{Respond: loadedWhen(true)}
+	r := agent(true, 2)
+	clk := &instantClock{}
 
-	if err := New(home, uid, r).Install(t.Context(), job(core.Daily)); err != nil {
+	if err := New(home, uid, r, clk).Install(t.Context(), job(core.Daily)); err != nil {
 		t.Fatal(err)
 	}
 
+	printCall := "launchctl print gui/501/com.github.dylanfisher.gbu"
 	want := []string{
-		"launchctl print gui/501/com.github.dylanfisher.gbu",
+		printCall,
 		"launchctl bootout gui/501/com.github.dylanfisher.gbu",
+		printCall, printCall, printCall,
 		"launchctl bootstrap gui/501 " + plistPath(home),
 	}
 	if !reflect.DeepEqual(r.Lines(), want) {
 		t.Errorf("calls = %q, want %q", r.Lines(), want)
 	}
+	if got := clk.count(); got != 2 {
+		t.Errorf("waits = %d, want one before each print that still found the agent", got)
+	}
+}
+
+// An agent that never unloads fails Install after a bounded number of checks.
+func TestInstallGivesUpOnAnAgentThatStaysLoaded(t *testing.T) {
+	t.Parallel()
+	r := agent(true, 1000)
+
+	err := New(t.TempDir(), uid, r, &instantClock{}).Install(t.Context(), job(core.Daily))
+
+	if err == nil || !strings.Contains(err.Error(), "still loaded") {
+		t.Fatalf("Install error = %v, want that the agent is still loaded", err)
+	}
+	for _, l := range r.Lines() {
+		if strings.Contains(l, "bootstrap") {
+			t.Errorf("calls = %q, want no bootstrap", r.Lines())
+		}
+	}
+}
+
+// agent is launchd behind a fake runner. bootstrap loads the agent, failing as launchd does if
+// it is loaded already, and bootout unloads it only after lag more prints have still found it,
+// as a real bootout can finish after it returns.
+func agent(loaded bool, lag int) *commandtest.Runner {
+	var mu sync.Mutex
+	pending := -1
+	r := &commandtest.Runner{}
+	r.Respond = func(c commandtest.Call) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch c.Args[1] {
+		case "bootstrap":
+			if loaded {
+				return nil, commandtest.Exit(c, 5, "Bootstrap failed: 5: Input/output error")
+			}
+			loaded = true
+		case "bootout":
+			pending = lag
+		case "print":
+			switch {
+			case pending == 0:
+				loaded, pending = false, -1
+			case pending > 0:
+				pending--
+			}
+			if !loaded {
+				return nil, commandtest.Exit(c, notLoaded, "Could not find service")
+			}
+		}
+		return nil, nil
+	}
+	return r
+}
+
+// instantClock is a clock.Clock whose Sleep returns at once and is counted.
+type instantClock struct {
+	mu     sync.Mutex
+	sleeps int
+}
+
+func (*instantClock) Now() time.Time { return time.Time{} }
+
+func (c *instantClock) Sleep(ctx context.Context, _ time.Duration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sleeps++
+	return ctx.Err()
+}
+
+func (c *instantClock) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sleeps
 }
 
 func TestInstallFailsWhenLaunchctlFails(t *testing.T) {
@@ -130,7 +213,7 @@ func TestInstallFailsWhenLaunchctlFails(t *testing.T) {
 				return nil, nil
 			}}
 
-			err := New(t.TempDir(), uid, r).Install(t.Context(), job(core.Daily))
+			err := New(t.TempDir(), uid, r, &instantClock{}).Install(t.Context(), job(core.Daily))
 
 			if err == nil {
 				t.Fatal("Install succeeded, want launchctl's error")
@@ -142,8 +225,8 @@ func TestInstallFailsWhenLaunchctlFails(t *testing.T) {
 func TestRemoveUnloadsAndDeletes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	r := &commandtest.Runner{Respond: loadedWhen(true)}
-	s := New(home, uid, r)
+	r := agent(false, 0)
+	s := New(home, uid, r, &instantClock{})
 	if err := s.Install(t.Context(), job(core.Daily)); err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +248,7 @@ func TestRemoveWithNothingInstalled(t *testing.T) {
 	t.Parallel()
 	r := &commandtest.Runner{Respond: loadedWhen(false)}
 
-	removed, err := New(t.TempDir(), uid, r).Remove(t.Context())
+	removed, err := New(t.TempDir(), uid, r, &instantClock{}).Remove(t.Context())
 
 	if err != nil || removed {
 		t.Errorf("Remove = %v, %v; want false, nil", removed, err)
@@ -180,8 +263,8 @@ func TestRemoveWithNothingInstalled(t *testing.T) {
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	r := &commandtest.Runner{Respond: loadedWhen(true)}
-	s := New(home, uid, r)
+	r := agent(false, 0)
+	s := New(home, uid, r, &instantClock{})
 	ctx := t.Context()
 
 	before, err := s.Status(ctx)
@@ -207,7 +290,7 @@ func TestStatus(t *testing.T) {
 		name      string
 		got, want core.ScheduleStatus
 	}{
-		{"before install", before, core.ScheduleStatus{Active: true, Where: where}},
+		{"before install", before, core.ScheduleStatus{Where: where}},
 		{"installed", installed, core.ScheduleStatus{Installed: true, Intact: true, Job: want, Active: true, Where: where, Log: want.LogFile}},
 		{"edited by hand", edited, core.ScheduleStatus{Installed: true, Active: true, Where: where}},
 	} {

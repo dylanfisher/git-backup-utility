@@ -70,7 +70,7 @@ func scheduler(name, home string) core.Scheduler {
 	case config.Cron:
 		return cron.New(command.Exec{})
 	case config.Launchd:
-		return launchd.New(home, os.Getuid(), command.Exec{})
+		return launchd.New(home, os.Getuid(), command.Exec{}, clock.Real{})
 	case config.Systemd:
 		return systemd.New(home, os.Getuid(), command.Exec{})
 	}

@@ -64,7 +64,10 @@ since the log names private repos. systemd sends them to the journal, read with
   launchd requires) with `ProgramArguments`, `EnvironmentVariables`, `StartCalendarInterval`
   and the log as `StandardOutPath` and `StandardErrorPath`. It loads it with
   `launchctl bootstrap gui/<uid>`, after `launchctl bootout` if `launchctl print` finds it
-  loaded; `print` exiting 113 means not loaded. launchd runs a time missed during sleep once, at
+  loaded; `print` exiting 113 means not loaded. `bootout` can return before launchd has
+  unloaded the agent, and `bootstrap` then fails with "Input/output error", so `install` checks
+  `print` every 200 ms, up to 25 times, through an injected clock, and fails if it is still
+  loaded. launchd runs a time missed during sleep once, at
   wake.
 - `systemd` writes `gbu.service` (`Type=oneshot`, the variables as `Environment=`) and
   `gbu.timer` (`OnCalendar`, `Persistent=true`, so a time missed while off runs at the next

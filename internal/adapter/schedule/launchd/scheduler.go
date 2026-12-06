@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
 )
 
@@ -29,15 +31,17 @@ var _ core.Scheduler = (*Scheduler)(nil)
 
 // Scheduler is core.Scheduler for launchd.
 type Scheduler struct {
-	home string
-	uid  int
-	run  command.Runner
+	home  string
+	uid   int
+	run   command.Runner
+	clock clock.Clock
 }
 
 // New returns a Scheduler that writes under home, an absolute path, and loads the agent into
-// the GUI session of the user with uid, running launchctl through r.
-func New(home string, uid int, r command.Runner) *Scheduler {
-	return &Scheduler{home: home, uid: uid, run: r}
+// the GUI session of the user with uid, running launchctl through r. It waits on clk for an
+// unload to finish.
+func New(home string, uid int, r command.Runner, clk clock.Clock) *Scheduler {
+	return &Scheduler{home: home, uid: uid, run: r, clock: clk}
 }
 
 // path returns the plist's path.
@@ -62,6 +66,9 @@ func (s *Scheduler) Install(ctx context.Context, job core.Job) error {
 	if loaded {
 		if _, err := s.run.Run(ctx, nil, launchctl, "bootout", s.service()); err != nil {
 			return fmt.Errorf("unload the old agent: %w", err)
+		}
+		if err := s.waitUnloaded(ctx); err != nil {
+			return err
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(s.path()), 0o755); err != nil {
@@ -119,6 +126,32 @@ const (
 	recordStart = "<!-- gbu-job: "
 	recordEnd   = " -->"
 )
+
+// How often, and how many times, Install checks that a booted-out agent is gone: up to five
+// seconds, well past the time launchd takes to stop an agent that isn't running a backup.
+const (
+	unloadPoll   = 200 * time.Millisecond
+	unloadChecks = 25
+)
+
+// waitUnloaded waits for launchd to finish unloading the agent. bootout can return before it
+// has, and a bootstrap then fails with "Input/output error".
+func (s *Scheduler) waitUnloaded(ctx context.Context) error {
+	for i := 1; ; i++ {
+		loaded, err := s.loaded(ctx)
+		switch {
+		case err != nil:
+			return err
+		case !loaded:
+			return nil
+		case i == unloadChecks:
+			return fmt.Errorf("the old agent %s is still loaded %v after launchctl bootout", s.service(), unloadPoll*unloadChecks)
+		}
+		if err := s.clock.Sleep(ctx, unloadPoll); err != nil {
+			return err
+		}
+	}
+}
 
 // loaded reports whether launchd has the agent loaded.
 func (s *Scheduler) loaded(ctx context.Context) (bool, error) {
