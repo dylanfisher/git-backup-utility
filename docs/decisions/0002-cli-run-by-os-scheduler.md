@@ -1,7 +1,8 @@
 # 0002. gbu is a CLI that runs once and exits; the OS scheduler runs it
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by `0012-schedules.md` (how `gbu schedule` writes the entry, and
+  where launchd and cron put the logs)
 
 ## Context
 
@@ -27,6 +28,13 @@ config says otherwise.
 
 ## Consequences
 
-No resident process; the OS handles missed runs after sleep and keeps the logs. The scheduler
+No resident process; the OS handles missed runs after sleep, and keeps the logs where gbu tells
+it to ([0012](0012-schedules.md)). The scheduler
 code is an adapter per OS (`internal/adapter/schedule/`). Every run starts cold, so anything
 gbu needs between runs is kept in a state file.
+
+## Amendments
+
+- 2026-12-05: step 3b. launchd and cron keep no logs of their own, so gbu points them at
+  `schedule.log` in the state folder; systemd keeps them in the journal
+  ([0012](0012-schedules.md)).

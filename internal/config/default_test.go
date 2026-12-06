@@ -54,6 +54,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 		},
 		Destinations: []Destination{{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}}},
 		Concurrency:  4,
+		Schedule:     Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},
 		Credentials: []Credential{
 			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
 			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},

@@ -67,7 +67,9 @@ not TOML or YAML.
   cache ([0004](0004-run-and-mirror-cache.md)). An `XDG_*` variable set to a relative path is
   ignored, as the XDG spec requires.
 - The schedule is a preset plus a time: `"schedule": "daily"` (also `hourly` or `weekly`), and
-  `"at": "03:00"` in local time. Every scheduler can express that.
+  `"at": "03:00"` in local time. Every scheduler can express that. Both have those defaults;
+  `at` is two-digit 24-hour `HH:MM`, weekly runs on Sunday, and an optional `"scheduler"`
+  (`launchd`, `systemd` or `cron`) overrides the one picked by OS ([0012](0012-schedules.md)).
 - Run state (the last run, each repo's result per destination, repos gone upstream, and the
   mapping from a repo's ID to its cache path and to the path each destination last used) is JSON
   under `$XDG_STATE_HOME/gbu/` (default `~/.local/state/gbu/`). gbu writes it and never asks the
@@ -101,3 +103,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   config, the `list` source, the run and the git runner now share: a leading colon is scp-style
   with an empty host, and a `://` after a slash, or after a scheme git doesn't accept, doesn't
   make a URL. A scp-style entry with no host is an error.
+- 2026-12-05: step 3b. The `schedule`, `at` and `scheduler` keys: defaults, the HH:MM format,
+  weekly on Sunday, and the scheduler picked by OS ([0012](0012-schedules.md)).

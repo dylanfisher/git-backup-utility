@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/cron"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/launchd"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/systemd"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/command"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/env"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/file"
@@ -19,6 +22,7 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
+	runner "github.com/dylanfisher/git-backup-utility/internal/lib/command"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
@@ -44,6 +48,7 @@ type githubHosts struct{ api, git string }
 func run(ctx context.Context, args []string, env config.Env, gh githubHosts, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: gh.build,
+		Scheduler: scheduler, Executable: os.Executable,
 		Credentials: credentials,
 	})
 }
@@ -110,6 +115,20 @@ func (gh githubHosts) build(cfg config.Config, g *git.Runner, creds *core.Creden
 		}
 	}
 	return sources, dests
+}
+
+// scheduler returns the adapter for a scheduler name from config.Schedulers. A name with no
+// case here is a scheduler added to config without its adapter, a programming error.
+func scheduler(name, home string) core.Scheduler {
+	switch name {
+	case config.Cron:
+		return cron.New(runner.Exec{})
+	case config.Launchd:
+		return launchd.New(home, os.Getuid(), runner.Exec{}, clock.Real{})
+	case config.Systemd:
+		return systemd.New(home, os.Getuid(), runner.Exec{})
+	}
+	panic(fmt.Sprintf("gbu: no adapter for scheduler %q", name))
 }
 
 // apiTimeout bounds each request to a host's API, so a hung connection fails the listing

@@ -9,6 +9,17 @@ import (
 // appDir is the folder gbu uses inside each XDG base folder.
 const appDir = "gbu"
 
+// The XDG variables that move gbu's folders.
+const (
+	configHomeVar = "XDG_CONFIG_HOME"
+	dataHomeVar   = "XDG_DATA_HOME"
+	stateHomeVar  = "XDG_STATE_HOME"
+)
+
+// XDGVars lists the environment variables that move gbu's folders. A scheduled run gets the
+// values they had at install, so it uses the same folders (record 0012).
+var XDGVars = []string{configHomeVar, dataHomeVar, stateHomeVar}
+
 // Env is what config reads from the process environment. It is passed in so tests don't depend
 // on the real environment.
 type Env struct {
@@ -34,7 +45,7 @@ func OSEnv() Env {
 // FilePath returns the config file's default path, $XDG_CONFIG_HOME/gbu/config.json, which
 // is ~/.config/gbu/config.json when the variable isn't set. The --config flag overrides it.
 func FilePath(env Env) (string, error) {
-	dir, err := xdgDir(env, "XDG_CONFIG_HOME", ".config")
+	dir, err := xdgDir(env, configHomeVar, ".config")
 	if err != nil {
 		return "", err
 	}
@@ -44,13 +55,13 @@ func FilePath(env Env) (string, error) {
 // StateDir returns the folder for gbu's run state, $XDG_STATE_HOME/gbu, which is
 // ~/.local/state/gbu when the variable isn't set (record 0006).
 func StateDir(env Env) (string, error) {
-	return xdgDir(env, "XDG_STATE_HOME", filepath.Join(".local", "state"))
+	return xdgDir(env, stateHomeVar, filepath.Join(".local", "state"))
 }
 
 // DataDir returns the folder for gbu's data, $XDG_DATA_HOME/gbu, which is ~/.local/share/gbu
 // when the variable isn't set. The mirror cache lives inside it (record 0004).
 func DataDir(env Env) (string, error) {
-	return xdgDir(env, "XDG_DATA_HOME", filepath.Join(".local", "share"))
+	return xdgDir(env, dataHomeVar, filepath.Join(".local", "share"))
 }
 
 // xdgDir returns gbu's folder inside the XDG base folder that variable names, or inside
