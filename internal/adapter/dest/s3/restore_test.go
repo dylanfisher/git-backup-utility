@@ -185,8 +185,8 @@ func TestRestoreCapsTheRefsObjects(t *testing.T) {
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
-	s3.SetMaxRefsSize(d, 64)
-	if _, _, err := f.restore(t, d); err == nil || !strings.Contains(err.Error(), "larger than") {
+	s3.SetVerifyLimits(d, 1<<20, 64)
+	if _, _, err := f.restore(t, d); err == nil || !strings.Contains(err.Error(), "byte limit") {
 		t.Errorf("err = %v, want packed-refs refused as too large", err)
 	}
 }

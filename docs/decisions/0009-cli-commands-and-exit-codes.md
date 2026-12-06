@@ -19,7 +19,7 @@ folders hold private repos' contents and names. The CLI parses with `flag`
 `gbu auth set <name> --from-command "<command>"` and `gbu auth remove <name>`
 ([0003](0003-credential-sources.md)), `gbu status [--config <path>]`,
 `gbu restore <repo> (--to <path> | --before <date>) [--from <destination>] [--config <path>]`
-([0020](0020-restore.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
+([0020](0020-restore.md)), `gbu verify [--config <path>]` ([0021](0021-verify.md)), and `gbu version`, declared in one table in `internal/cli` that the usage text is generated from.
 No arguments, an unknown command, a bad flag or an extra argument print the usage to stderr.
 `-h` and `--help`, for gbu or a command, print it to stdout and exit 0, since the user asked.
 
@@ -60,9 +60,9 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
 | Code | Meaning |
 |---|---|
 | 0 | Everything the command was asked to do was done. |
-| 1 | Failed: a source, repo or destination failed, the run was canceled, the config has errors, git is missing or too old, or a folder couldn't be created. For `status`: the last run failed, the last success is stale, or no run is recorded. |
+| 1 | Failed: a source, repo or destination failed, the run was canceled, the config has errors, git is missing or too old, or a folder couldn't be created. For `status`: the last run failed, the last success is stale, or no run is recorded. For `verify`: a copy failed, or no run is recorded. |
 | 2 | Usage: an unknown command or flag, or an extra argument. |
-| 3 | Another gbu run holds the lock; this one backed up nothing. |
+| 3 | Another gbu run holds the lock; this one backed up or verified nothing. |
 
 The lock gets its own code because "already running" is the one outcome a wrapper often wants
 to treat as success, such as a manual run while the scheduled one is still going.
@@ -169,6 +169,9 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3d. After a run, `gbu run` starts the `on_success` or `on_failure` hook
   ([0019](0019-run-hooks.md)). Its output goes to stderr with the log, and it never changes the
   exit code.
-- 2026-12-05: step 4c. A seventh command, `gbu restore`, which makes a checked-out repo from
+- 2026-12-05: step 5a. A seventh command, `gbu verify`, which takes the run lock, checks the
+  cache and every destination's copy of each repo the state records, and exits 1 when a copy
+  fails or no run is recorded, 3 when a run holds the lock ([0021](0021-verify.md)).
+- 2026-12-05: step 4c. An eighth command, `gbu restore`, which makes a checked-out repo from
   one destination or lists a repo's archive refs before a date, and exits 1 when the restore
   is refused, fails or lacks LFS objects ([0020](0020-restore.md)).

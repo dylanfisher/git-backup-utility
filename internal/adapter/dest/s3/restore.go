@@ -28,11 +28,6 @@ var _ core.Restorer = (*Destination)(nil)
 // indexes and loose objects (record 0017).
 var objectKey = regexp.MustCompile(`^objects/(pack/pack-[0-9a-f]+\.(pack|idx)|[0-9a-f]{2}/[0-9a-f]{38,62})$`)
 
-// maxRefsSize caps the HEAD and packed-refs objects a restore reads into memory. A
-// packed-refs line is about 100 bytes, so this holds over two million refs, archive refs
-// included, and stops a damaged or hostile object from exhausting memory.
-const maxRefsSize = 256 << 20
-
 // lfsKey matches the keys, relative to a repo's prefix, that hold LFS objects (record 0018):
 // lfs/objects/<aa>/<bb>/<oid>, where aa and bb are the oid's first four hex digits (isLFSKey
 // checks that part).
@@ -172,7 +167,9 @@ func (d *Destination) copyRefs(ctx context.Context, c *s3.Client, prefix string)
 	if _, ok := have[headFile]; !ok {
 		return "", nil, fmt.Errorf("no complete copy here: %w", fs.ErrNotExist)
 	}
-	b, err := d.getCapped(ctx, c, prefix+headFile)
+	// HEAD and packed-refs are read up to refsLimit, as Verify reads packed-refs, so a damaged
+	// or hostile object can't exhaust memory.
+	b, err := d.getLimited(ctx, c, prefix, headFile, have, d.refsLimit)
 	if err != nil {
 		return "", nil, err
 	}
@@ -182,7 +179,7 @@ func (d *Destination) copyRefs(ctx context.Context, c *s3.Client, prefix string)
 	}
 	packed := []byte(packedRefsHeader)
 	if _, ok := have[packedRefs]; ok {
-		if packed, err = d.getCapped(ctx, c, prefix+packedRefs); err != nil {
+		if packed, err = d.getLimited(ctx, c, prefix, packedRefs, have, d.refsLimit); err != nil {
 			return "", nil, err
 		}
 	}
@@ -191,23 +188,6 @@ func (d *Destination) copyRefs(ctx context.Context, c *s3.Client, prefix string)
 		return "", nil, fmt.Errorf("%s: %w", packedRefs, err)
 	}
 	return head, refs, nil
-}
-
-// getCapped returns the content of key, and fails on one larger than d.maxRefsSize rather
-// than read it all into memory.
-func (d *Destination) getCapped(ctx context.Context, c *s3.Client, key string) ([]byte, error) {
-	out, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: &d.opts.Bucket, Key: &key})
-	if err != nil {
-		return nil, err
-	}
-	b, err := io.ReadAll(io.LimitReader(out.Body, d.maxRefsSize+1))
-	if err = errors.Join(err, out.Body.Close()); err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > d.maxRefsSize {
-		return nil, fmt.Errorf("%s is larger than %d bytes, more than a repo's refs need", key, d.maxRefsSize)
-	}
-	return b, nil
 }
 
 // getFile downloads key into a new file at path, and fails unless it is size bytes, the size

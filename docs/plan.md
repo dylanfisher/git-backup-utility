@@ -213,7 +213,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 
 ## Phase 5 — Integrity and maintenance
 
-- [ ] **5a ∥ `gbu verify`.** `git fsck` on the cache and on `local` destinations; for `s3`, checks
+- [x] **5a ∥ `gbu verify`.** `3031beb` `git fsck` on the cache and on `local` destinations; for `s3`, checks
       that every object the refs need is present; for every kind, including `git`, compares the
       destination's refs with the cache's. Verify: corrupt a temp repo and an S3 fake, move a ref
       at a `git` target, and expect all three to be reported.
@@ -345,3 +345,7 @@ One line per entry, dated, newest last.
   640 GB. s3 also carries LFS objects (amends 0018). Record 0017 notes one machine per bucket and
   the cleartext risk of an http endpoint. Dependencies: aws-sdk-go-v2 core, `config` and
   `service/s3`; `feature/s3/manager` is deprecated, so multipart is hand-written.
+- 2026-12-05: 5a merged after review (PASS with fixes): s3 verify streams `rev-list` against the
+  indexes' sorted ID tables (about 20 MB per million objects), caps `.idx` at 512 MiB and
+  `packed-refs` at 64 MiB, reports one unreadable pack or index as a problem and goes on, and a
+  cancel mid-repo is reported as canceled. Record 0021.

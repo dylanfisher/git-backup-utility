@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-05
 - **Status:** accepted; amends [0005](0005-destination-kinds.md) (where restore from a `git`
-  destination finds the default branch) and [0009](0009-cli-commands-and-exit-codes.md) (a
-  seventh command)
+  destination finds the default branch) and [0009](0009-cli-commands-and-exit-codes.md) (an
+  eighth command)
 
 ## Context
 
@@ -65,7 +65,8 @@ included, and the copy's LFS objects in `.git/lfs/objects`, with a branch checke
      object), checked before any download, because each key becomes a path under `.git`.
      An LFS key's two folders must be the first four hex digits of its name. Each download
      must be the size the listing gave and is read no further than one byte past it, and
-     `HEAD` and `packed-refs` are read up to 256 MiB, so a damaged or hostile store can't fill
+     `HEAD` and `packed-refs` are read up to 64 MiB, the limit `gbu verify` reads
+     `packed-refs` to ([0021](0021-verify.md)), so a damaged or hostile store can't fill
      the disk or memory. The refs go in through one `git update-ref --stdin` transaction, not
      a copied `packed-refs`, so git refuses a ref name it wouldn't accept (`refs/heads/a/../b`)
      and a ref to an object the bucket lacks, and the restore fails. Each LFS object must hash

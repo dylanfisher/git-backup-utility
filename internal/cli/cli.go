@@ -87,6 +87,7 @@ func commands() []command {
 		{name: "run", summary: "back up every repo the config lists, once", run: runRun},
 		{name: "schedule", summary: "install, remove or check the scheduled backup", run: runSchedule},
 		{name: "status", summary: "report the last run, what failed, and whether backups are current", run: runStatus},
+		{name: "verify", summary: "check the cache and every destination's copy of each backed-up repo", run: runVerify},
 		{name: "version", summary: "print the gbu version", run: runVersion},
 	}
 }
