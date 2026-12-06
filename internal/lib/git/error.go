@@ -12,6 +12,8 @@ type Error struct {
 	// Err is the underlying error: the exit status, or ctx.Err() when the call was canceled or
 	// ran out of time.
 	Err error
+	// notFound is set by an operation that read Stderr as "the remote has no repository".
+	notFound bool
 }
 
 func (e *Error) Error() string {
@@ -23,3 +25,7 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+// Is reports whether target is ErrNotFound and the operation that failed found no
+// repository at the remote.
+func (e *Error) Is(target error) bool { return target == ErrNotFound && e.notFound }

@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -33,8 +34,9 @@ const (
 )
 
 // Build turns a loaded config into the run's sources and destinations, every one running git
-// through g. The entry point supplies it, since it is the tier that knows every adapter.
-type Build func(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
+// through g and logging to log. The entry point supplies it, since it is the tier that knows
+// every adapter.
+type Build func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination)
 
 // Credentials turns a loaded config's credentials into a resolver that reads environment
 // variables through env. The entry point supplies it, as it does Build.

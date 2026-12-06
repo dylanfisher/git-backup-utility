@@ -103,3 +103,28 @@ dry run ok: 1 of 1 repo would be backed up; nothing was written
 		t.Errorf("summary =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestSummaryOfAnAbsentRepo(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started: t0, Finished: t0,
+		Sources: []core.SourceResult{{Name: "gh", Listed: 2}},
+		Repos: []core.RepoResult{
+			{Repo: repo("a"), Status: core.StatusOK, Destinations: []core.DestResult{{Name: "disk", Status: core.StatusOK}}},
+			{
+				Repo: repo("a.wiki"), Status: core.StatusAbsent, Err: errors.New("git ls-remote: exit status 128"),
+				Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}},
+			},
+		},
+	}
+
+	want := `gbu run started 2026-12-05T09:00:00Z
+source gh: 2 repos
+github.com/me/a.git: ok, 0 refs changed
+github.com/me/a.wiki.git: skipped, not found upstream, as for a wiki with no pages yet
+run ok: 2 repos, 1 ok, 1 skipped, 0 refs archived, in 0s
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}

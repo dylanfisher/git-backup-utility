@@ -32,6 +32,18 @@ store on the child's stdin, never as an argument, where `ps` would show it.
 The docs recommend a read-only, fine-grained GitHub token with an expiry. gbu warns when the
 token it is given can write, and when it expires within 14 days. A token the host rejects is
 reported as rejected or expired, with the credential's name.
+- "Can write" is detectable only for classic and OAuth tokens (such as `gh auth token`'s),
+  whose scopes GitHub lists in `X-OAuth-Scopes`: any scope but the `read:` ones, `user:email`
+  and `offline_access` grants some write access. Classic tokens need `repo`, a write scope, to
+  read private repos, so they always get the warning. A fine-grained token gets no scopes
+  header, and no header or read-only endpoint reports what it may write
+  (`X-Accepted-GitHub-Permissions` says what an endpoint needs, not what the token has), so a
+  fine-grained token gets no write warning. Finding out would take a write attempt, which gbu
+  never makes against a source.
+- The expiry comes from `GitHub-Authentication-Token-Expiration`, which GitHub sends for a
+  token that expires and omits for one that doesn't. GitHub doesn't document its format; gbu
+  reads `2006-01-02 15:04:05 UTC` and `... -0700`, and warns, quoting it, when it can't.
+  [0011](0011-github-source.md) has the details.
 
 ## Alternatives considered
 
@@ -70,3 +82,5 @@ supplies `GITHUB_TOKEN` through `op run`, and the `env` source reads it.
   dry run may prompt (1Password asking for Touch ID, say), and stops on the first that fails,
   so a broken one is one clear error instead of a failure per repo; each is read once per run
   and the value kept, so a command runs once.
+- 2026-12-05: step 2b. Settled what "can write" can detect: classic and OAuth tokens' scopes,
+  and nothing for fine-grained tokens, which GitHub doesn't expose. Settled the expiry header.

@@ -114,7 +114,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 - A repo's `DefaultBranch` from a host API reaches `SetHEAD` only if the fetch brought that
   branch; 2b's source reports the short name.
 
-- [ ] **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
+- [x] `45dd611` **2a ∥ Credential sources.** `env`, `file` (refuses a file readable by group or others) and
       `command`, resolved in core through an interface; config keys for named credentials.
       Records: 0003. Verify: a test for each source and each failure (missing variable,
       file too open, command exits non-zero, empty output).
@@ -306,3 +306,6 @@ One line per entry, dated, newest last.
 - 2026-12-05: 2a merged after review (PASS); fixed from it: a secret printed by fmt of a struct
   holding one, no timeout on a credential command, a FIFO hanging the file source, a command's
   children outliving it.
+- 2026-12-05: 2b merged after review (PASS); fixed from it: a repeated next link looping forever, a
+  huge `Retry-After` wrapping past the one-hour guard, redirects off GitHub's host, clone URLs on
+  other hosts. 2b also fixed the `TestRunTimesOut` flake.

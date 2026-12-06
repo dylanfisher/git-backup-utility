@@ -15,6 +15,10 @@ const (
 	// StatusSkipped means the step never started: the run was canceled first, or, for a
 	// destination, the repo's fetch failed, so there was nothing new to send.
 	StatusSkipped Status = "skipped"
+	// StatusAbsent means an optional repo's remote has no repository there (Repo.Optional),
+	// so there was nothing to back up. The result's Err says what the remote reported. It
+	// doesn't fail the run.
+	StatusAbsent Status = "absent"
 	// StatusPlanned means a dry run would have done the step.
 	StatusPlanned Status = "planned"
 )

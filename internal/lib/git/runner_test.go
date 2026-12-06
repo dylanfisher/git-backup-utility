@@ -59,10 +59,13 @@ func TestNewRejectsMissingTimeout(t *testing.T) {
 func TestRunTimesOut(t *testing.T) {
 	t.Parallel()
 	path := fakeGit(t, "git version 2.40.0", "exec sleep 600")
-	r, err := git.New(t.Context(), git.Options{Path: path, Timeout: 200 * time.Millisecond})
+	// New runs `git version` under the same deadline; under a loaded test run the fake git's
+	// shell can take longer than the short deadline just to start, so New gets a long one.
+	r, err := git.New(t.Context(), git.Options{Path: path, Timeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
+	git.SetTimeout(r, 200*time.Millisecond)
 
 	_, err = r.Run(t.Context(), git.Cmd{Args: []string{"fetch"}})
 
