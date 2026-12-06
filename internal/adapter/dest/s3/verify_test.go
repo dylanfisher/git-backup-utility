@@ -1,8 +1,15 @@
 package s3_test
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/s3"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git/gittest"
 )
 
 // updatedTwice returns a fixture whose cache holds two packs, the second with one new commit
@@ -125,5 +132,143 @@ func TestVerifyReportsAMissingCopy(t *testing.T) {
 	err := newDest(t, f, fake).Verify(t.Context(), f.repo, f.cache)
 	if err == nil || !strings.Contains(err.Error(), "no copy") {
 		t.Fatalf("Verify = %v, want no copy", err)
+	}
+}
+
+// An empty pack makes S3 refuse the ranged read with 416. That is a problem naming the pack,
+// and the rest of the repo is still checked.
+func TestVerifyReportsAnEmptyPack(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3(t)
+	f, packs := updatedTwice(t, fake)
+	fake.setObject(packs[0], nil)
+	err := newDest(t, f, fake).Verify(t.Context(), f.repo, f.cache)
+	if err == nil || !strings.Contains(err.Error(), "can't read "+strings.TrimPrefix(packs[0], repoPrefix)) ||
+		!strings.Contains(err.Error(), "objects the refs need are missing") {
+		t.Fatalf("Verify = %v, want the empty pack named and the objects it held missing", err)
+	}
+}
+
+// An index the store won't serve is a problem naming it, and the rest of the repo is still
+// checked.
+func TestVerifyReportsAnUnreadableIndex(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3(t)
+	f, packs := updatedTwice(t, fake)
+	idx := strings.TrimSuffix(packs[0], ".pack") + ".idx"
+	fake.setFail(func(op, key string) bool { return op == "GetObject" && key == idx })
+	err := newDest(t, f, fake).Verify(t.Context(), f.repo, f.cache)
+	if err == nil || !strings.Contains(err.Error(), "can't read "+strings.TrimPrefix(idx, repoPrefix)) ||
+		!strings.Contains(err.Error(), "objects the refs need are missing") {
+		t.Fatalf("Verify = %v, want the index named and the objects it held missing", err)
+	}
+}
+
+// An index or packed-refs larger than the limit isn't downloaded, and is a problem.
+func TestVerifyRefusesOversizedObjects(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3(t)
+	f, _ := updatedTwice(t, fake)
+	d := newDest(t, f, fake)
+	s3.SetVerifyLimits(d, 10, 1<<20)
+	before := len(fake.ops())
+	err := d.Verify(t.Context(), f.repo, f.cache)
+	if err == nil || !strings.Contains(err.Error(), ".idx is") || !strings.Contains(err.Error(), "over the 10-byte limit") {
+		t.Fatalf("Verify = %v, want the indexes refused", err)
+	}
+	for _, op := range fake.ops()[before:] {
+		if strings.HasPrefix(op, "GetObject") && strings.HasSuffix(op, ".idx") {
+			t.Errorf("Verify downloaded an index over the limit: %s", op)
+		}
+	}
+	s3.SetVerifyLimits(d, 1<<20, 10)
+	err = d.Verify(t.Context(), f.repo, f.cache)
+	if err == nil || !strings.Contains(err.Error(), "packed-refs is") || !strings.Contains(err.Error(), "over the 10-byte limit") {
+		t.Fatalf("Verify = %v, want packed-refs refused", err)
+	}
+}
+
+// A repo with no refs and no objects has nothing to miss.
+func TestVerifyPassesAnEmptyRepo(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3(t)
+	r := gittest.Runner(t)
+	f := &fixture{r: r, cache: filepath.Join(t.TempDir(), "cache.git"), repo: newFixture(t).repo}
+	if err := r.Init(t.Context(), f.cache, git.InitOptions{RefFormat: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	d := newDest(t, f, fake)
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Verify(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Loose objects count as present, and a missing one is reported.
+func TestVerifyChecksLooseObjects(t *testing.T) {
+	t.Parallel()
+	fake := newFakeS3(t)
+	f := newFixture(t)
+	// A cache that keeps a small fetch as loose objects, unlike gbu's.
+	if err := os.RemoveAll(f.cache); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.r.Init(t.Context(), f.cache, git.InitOptions{RefFormat: "files"}); err != nil {
+		t.Fatal(err)
+	}
+	f.fetch(t)
+	d := newDest(t, f, fake)
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	if len(packKeys(fake)) != 0 {
+		t.Fatalf("the bucket has packs %v; want loose objects only", packKeys(fake))
+	}
+	if err := d.Verify(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	main := f.refs(t, f.cache)["refs/heads/main"]
+	fake.deleteObject(repoPrefix + "objects/" + main[:2] + "/" + main[2:])
+	err := d.Verify(t.Context(), f.repo, f.cache)
+	if err == nil || !strings.Contains(err.Error(), "1 object the refs need is missing") || !strings.Contains(err.Error(), main) {
+		t.Fatalf("Verify = %v, want main's commit missing", err)
+	}
+}
+
+// parseIndex reads a SHA-256 repo's index as well as a SHA-1 one's.
+func TestParseIndexSHA256(t *testing.T) {
+	t.Parallel()
+	r := gittest.Runner(t)
+	src := gittest.NewRepo(t, r)
+	src.Git("init", "--quiet", "--object-format=sha256", "sha")
+	dir := filepath.Join(src.Dir, "sha")
+	run := func(args ...string) {
+		t.Helper()
+		if _, err := r.Run(t.Context(), git.Cmd{Dir: dir, Args: args, Env: []string{
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("commit", "--quiet", "--allow-empty", "--message=one")
+	run("repack", "-a", "-d", "-q")
+	idxs, err := filepath.Glob(filepath.Join(dir, ".git", "objects", "pack", "*.idx"))
+	if err != nil || len(idxs) != 1 {
+		t.Fatalf("indexes = %v, %v; want one", idxs, err)
+	}
+	b, err := os.ReadFile(idxs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack, err := os.ReadFile(strings.TrimSuffix(idxs[0], ".idx") + ".pack")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, sum, err := s3.ParseIndex(b)
+	// The commit and the empty tree.
+	if err != nil || n != 2 || !bytes.Equal(sum, pack[len(pack)-32:]) {
+		t.Errorf("ParseIndex = %d, %x, %v; want 2 objects and the pack's last 32 bytes", n, sum, err)
 	}
 }

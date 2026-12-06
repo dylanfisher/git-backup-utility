@@ -242,6 +242,11 @@ func (f *fakeS3) handle(w http.ResponseWriter, r *http.Request, op, key string, 
 		}
 		w.Header().Set("ETag", etag(b))
 		if n, ok := suffixRange(r.Header.Get("Range")); ok && op == "GetObject" {
+			if len(b) == 0 {
+				// S3 answers any range of an empty object so.
+				f.writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange")
+				return
+			}
 			n = min(n, len(b))
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", len(b)-n, len(b)-1, len(b)))
 			w.Header().Set("Content-Length", strconv.Itoa(n))
