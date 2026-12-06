@@ -3,63 +3,75 @@ package git
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 )
 
-// Repack combines the packs of the repository at gitDir so their sizes form a geometric
-// progression, each pack at least twice the size of the next smaller one, and packs the loose
-// objects with them: `git repack --geometric=2 -d`. Only the small packs are rewritten, so a
-// repack costs about the size of what arrived since the last one, and the pack count stays
-// near the logarithm of the object count. Every object of a combined pack goes into the new
-// one, unreachable ones included, so a repack never drops an object. Every git since 2.32,
-// the minimum, has --geometric.
-func (r *Runner) Repack(ctx context.Context, gitDir string) error {
-	_, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"repack", "--geometric=2", "-d"}})
+// Fsck checks the repository at gitDir with git fsck --full: every object, loose or packed,
+// is whole, and every object a ref or the reflog reaches is present. Dangling objects aren't
+// reported, since archive refs and staging leave them in every cache. fsck writes missing and
+// broken links to stdout, so the error carries stdout as well as stderr, each line once: a
+// damaged pack makes fsck repeat the same line for every object it tries to read there.
+func (r *Runner) Fsck(ctx context.Context, gitDir string) error {
+	out, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"fsck", "--full", "--no-dangling", "--no-progress"}})
+	if gerr := (*Error)(nil); errors.As(err, &gerr) {
+		var lines []string
+		seen := map[string]bool{}
+		for line := range strings.Lines(string(out) + "\n" + gerr.Stderr) {
+			line = strings.TrimSpace(line)
+			if line != "" && !seen[line] {
+				seen[line] = true
+				lines = append(lines, line)
+			}
+		}
+		gerr.Stderr = strings.Join(lines, "\n")
+	}
 	return err
 }
 
-// IndexObjects returns the object IDs a pack index file lists, given its content. It runs in
-// the repository at gitDir, so the index is read with that repository's hash function.
-func (r *Runner) IndexObjects(ctx context.Context, gitDir string, idx []byte) ([]string, error) {
-	out, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"show-index"}, Stdin: bytes.NewReader(idx)})
+// ReachableObjects calls each with the ID of every object reachable from tips, object IDs,
+// in the repository at gitDir, the tips included, as git lists them, so a repo of millions of
+// objects is never held in memory. A tip the repository lacks is left out, along with what it
+// would reach; any other missing object is an error.
+func (r *Runner) ReachableObjects(ctx context.Context, gitDir string, tips []string, each func(oid string)) error {
+	// On stdin, so thousands of archive refs don't exceed the argument limit.
+	in := strings.Join(tips, "\n") + "\n"
+	w := &lineWriter{each: each}
+	_, err := r.Run(ctx, Cmd{
+		GitDir: gitDir,
+		Args:   []string{"rev-list", "--objects", "--no-object-names", "--ignore-missing", stdinFlag},
+		Stdin:  strings.NewReader(in),
+		Stdout: w,
+	})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var oids []string
-	for line := range strings.Lines(string(out)) {
-		// "<offset> <oid> (<crc>)" for a version 2 index, "<offset> <oid>" for version 1.
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			return nil, fmt.Errorf("git show-index: unrecognized line %q", line)
-		}
-		oids = append(oids, fields[1])
+	if len(w.part) > 0 {
+		each(string(w.part))
 	}
-	return oids, nil
+	return nil
 }
 
-// MissingObjects returns the object IDs in oids that the repository at gitDir doesn't have,
-// packed or loose, in the order given.
-func (r *Runner) MissingObjects(ctx context.Context, gitDir string, oids []string) ([]string, error) {
-	if len(oids) == 0 {
-		return nil, nil
-	}
-	var in strings.Builder
-	for _, oid := range oids {
-		if strings.ContainsAny(oid, " \n") {
-			return nil, fmt.Errorf("git: object ID %q holds a space or a line break", oid)
+// lineWriter calls each with every whole line written to it, without its newline. part holds
+// a line not yet ended.
+type lineWriter struct {
+	each func(string)
+	part []byte
+}
+
+func (w *lineWriter) Write(b []byte) (int, error) {
+	n := len(b)
+	for {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			w.part = append(w.part, b...)
+			return n, nil
 		}
-		in.WriteString(oid + "\n")
-	}
-	out, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"cat-file", "--batch-check=%(objectname)"}, Stdin: strings.NewReader(in.String())})
-	if err != nil {
-		return nil, err
-	}
-	var missing []string
-	for line := range strings.Lines(string(out)) {
-		if oid, ok := strings.CutSuffix(strings.TrimSuffix(line, "\n"), " missing"); ok {
-			missing = append(missing, oid)
+		w.part = append(w.part, b[:i]...)
+		if len(w.part) > 0 {
+			w.each(string(w.part))
 		}
+		w.part = w.part[:0]
+		b = b[i+1:]
 	}
-	return missing, nil
 }

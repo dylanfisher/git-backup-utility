@@ -47,6 +47,18 @@ func cacheObjects(t *testing.T, f *fixture) []string {
 	return out
 }
 
+// writeLoose writes content into the cache as a loose blob and returns its key relative to
+// the repo, objects/xx/….
+func (f *fixture) writeLoose(t *testing.T, content string) string {
+	t.Helper()
+	out, err := f.r.Run(t.Context(), git.Cmd{GitDir: f.cache, Args: []string{"hash-object", "-w", "--stdin"}, Stdin: strings.NewReader(content + "\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oid := strings.TrimSpace(string(out))
+	return "objects/" + oid[:2] + "/" + oid[2:]
+}
+
 // grow commits upstream, fetches the commit into the cache as a pack of one object, and,
 // with d given, updates d.
 func (f *fixture) grow(t *testing.T, d *s3.Destination) {
@@ -70,33 +82,16 @@ func (f *fixture) repack(t *testing.T) {
 	}
 }
 
-// checkBucket fails t unless the repo in the bucket is a whole repo: it passes git fsck once
-// downloaded, holds the cache's refs, and every ref's object is listed in one of its indexes.
-func checkBucket(t *testing.T, f *fixture, fake *fakeS3) {
+// checkBucket fails t unless the repo in the bucket is whole: gbu verify's check passes, and
+// the repo passes git fsck once downloaded, packs read in full, with the cache's refs.
+func checkBucket(t *testing.T, f *fixture, fake *fakeS3, d *s3.Destination) {
 	t.Helper()
-	dir := f.download(t, fake, repoPrefix)
-	refs := f.refs(t, dir)
+	if err := d.Verify(t.Context(), f.repo, f.cache); err != nil {
+		t.Errorf("Verify: %v", err)
+	}
+	refs := f.refs(t, f.download(t, fake, repoPrefix))
 	if want := f.wantRefs(t); !maps.Equal(refs, want) {
 		t.Errorf("refs = %v\nwant %v", refs, want)
-	}
-	indexed := map[string]bool{}
-	for _, rel := range objectKeys(fake) {
-		if !strings.HasSuffix(rel, ".idx") {
-			continue
-		}
-		b, _ := fake.object(repoPrefix + rel)
-		oids, err := f.r.IndexObjects(t.Context(), f.cache, b)
-		if err != nil {
-			t.Fatalf("%s: %v", rel, err)
-		}
-		for _, oid := range oids {
-			indexed[oid] = true
-		}
-	}
-	for ref, oid := range refs {
-		if !indexed[oid] {
-			t.Errorf("%s points at %s, which no index in the bucket lists", ref, oid)
-		}
 	}
 }
 
@@ -120,7 +115,7 @@ func TestUpdateAfterRepackDeletesReplacedPacks(t *testing.T) {
 		if got, want := objectKeys(fake), cacheObjects(t, f); !slices.Equal(got, want) {
 			t.Errorf("round %d: the bucket holds %v\nwant the cache's %v", round, got, want)
 		}
-		checkBucket(t, f, fake)
+		checkBucket(t, f, fake, d)
 	}
 }
 
@@ -190,7 +185,14 @@ func TestUpdateInterruptedWhileDeleting(t *testing.T) {
 	if err := d.Update(t.Context(), f.repo, f.cache); err == nil || !strings.Contains(err.Error(), "AccessDenied") {
 		t.Fatalf("update stopped while deleting = %v, want the store's AccessDenied", err)
 	}
-	checkBucket(t, f, fake)
+	// git reads the repo whole; Verify reports the index left without its pack until the next
+	// update deletes it.
+	if got, want := f.refs(t, f.download(t, fake, repoPrefix)), f.wantRefs(t); !maps.Equal(got, want) {
+		t.Errorf("refs = %v\nwant %v", got, want)
+	}
+	if err := d.Verify(t.Context(), f.repo, f.cache); err == nil || !strings.Contains(err.Error(), "its index is there") {
+		t.Errorf("Verify of the stopped delete = %v, want it to name the index left without its pack", err)
+	}
 
 	fake.setFail(nil)
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
@@ -199,7 +201,43 @@ func TestUpdateInterruptedWhileDeleting(t *testing.T) {
 	if got, want := objectKeys(fake), cacheObjects(t, f); !slices.Equal(got, want) {
 		t.Errorf("the bucket holds %v\nwant the cache's %v", got, want)
 	}
-	checkBucket(t, f, fake)
+	checkBucket(t, f, fake, d)
+}
+
+// A damaged index of a pack the cache replaced fails every update, naming the index, and
+// its pack stays: nothing can tell what it holds.
+func TestUpdateFailsOnADamagedIndexOfAReplacedPack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newFakeS3(t)
+	d := newDest(t, f, fake)
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	f.grow(t, d)
+	f.grow(t, d)
+	f.repack(t)
+	var damaged string
+	for _, rel := range objectKeys(fake) {
+		if strings.HasSuffix(rel, ".idx") && !slices.Contains(cacheObjects(t, f), rel) {
+			damaged = rel
+		}
+	}
+	if damaged == "" {
+		t.Fatal("the repack replaced no pack the bucket holds")
+	}
+	b, _ := fake.object(repoPrefix + damaged)
+	fake.setObject(repoPrefix+damaged, b[:len(b)/2])
+
+	for range 2 {
+		err := d.Update(t.Context(), f.repo, f.cache)
+		if err == nil || !strings.Contains(err.Error(), damaged) {
+			t.Errorf("update = %v, want an error naming %s", err, damaged)
+		}
+	}
+	if _, ok := fake.object(repoPrefix + strings.TrimSuffix(damaged, ".idx") + ".pack"); !ok {
+		t.Error("the pack of the damaged index was deleted")
+	}
 }
 
 // A loose object the bucket holds is deleted once the cache has packed it.
@@ -208,12 +246,7 @@ func TestUpdateDeletesLooseObjectsTheCachePacked(t *testing.T) {
 	f := newFixture(t)
 	fake := newFakeS3(t)
 	d := newDest(t, f, fake)
-	out, err := f.r.Run(t.Context(), git.Cmd{GitDir: f.cache, Args: []string{"hash-object", "-w", "--stdin"}, Stdin: strings.NewReader("loose\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	oid := strings.TrimSpace(string(out))
-	loose := "objects/" + oid[:2] + "/" + oid[2:]
+	loose := f.writeLoose(t, "loose")
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +265,38 @@ func TestUpdateDeletesLooseObjectsTheCachePacked(t *testing.T) {
 	if got, want := objectKeys(fake), cacheObjects(t, f); !slices.Equal(got, want) {
 		t.Errorf("the bucket holds %v\nwant the cache's %v", got, want)
 	}
-	checkBucket(t, f, fake)
+	checkBucket(t, f, fake, d)
+}
+
+// A loose object only the bucket holds, as after the cache was lost and rebuilt, stays, while
+// one the cache has since packed goes.
+func TestUpdateKeepsLooseObjectsTheCacheLacks(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	fake := newFakeS3(t)
+	d := newDest(t, f, fake)
+	only := f.writeLoose(t, "only in the bucket")
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	f.rebuild(t)
+	packed := f.writeLoose(t, "packed later")
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	f.repack(t)
+
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := fake.object(repoPrefix + only); !ok {
+		t.Errorf("the update deleted %s, a loose object the cache lacks", only)
+	}
+	if _, ok := fake.object(repoPrefix + packed); ok {
+		t.Errorf("the update kept %s, which the cache has packed", packed)
+	}
+	f.download(t, fake, repoPrefix)
 }
 
 // A pack holding objects the cache lacks stays, as after the cache was lost and rebuilt:

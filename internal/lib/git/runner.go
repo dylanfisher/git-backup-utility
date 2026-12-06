@@ -27,7 +27,9 @@ const (
 	// endOfOptions stops git reading the arguments after it as options, so a URL or ref name
 	// that starts with "-" stays an argument. Every git since 2.24 accepts it.
 	endOfOptions = "--end-of-options"
-	head         = "HEAD"
+	// stdinFlag makes a command read its input, such as ref updates or object IDs, from stdin.
+	stdinFlag = "--stdin"
+	head      = "HEAD"
 	// versionCmd is the subcommand that prints git's version, and the second word it prints.
 	versionCmd = "version"
 )
@@ -65,6 +67,9 @@ type Cmd struct {
 	Args []string
 	// Stdin is the child's standard input. Nil means none.
 	Stdin io.Reader
+	// Stdout, when set, receives the child's standard output as it is written, for output too
+	// large to hold, and Run returns none. Nil means Run returns it.
+	Stdout io.Writer
 	// Env holds extra KEY=VALUE variables for this child only, after the runner's own. They are
 	// never written into errors.
 	Env []string
@@ -100,10 +105,11 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	return r, nil
 }
 
-// Run runs git with the runner's environment and deadline and returns its standard output.
-// A failure is an *Error that carries git's standard error. When ctx is canceled or the
-// deadline passes, git and every process it started are terminated, and the *Error wraps
-// ctx.Err().
+// Run runs git with the runner's environment and deadline and returns its standard output,
+// unless c.Stdout takes it. A failure is an *Error that carries git's standard error,
+// returned with whatever git wrote to standard output before it failed. When ctx is canceled
+// or the deadline passes, git and every process it started are terminated, and the *Error
+// wraps ctx.Err().
 func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	args, credEnv := credentialArgs(r.cred)
 	if c.GitDir != "" {
@@ -125,6 +131,9 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	cmd.Stdin = c.Stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
+	if c.Stdout != nil {
+		cmd.Stdout = c.Stdout
+	}
 	cmd.Stderr = &stderr
 	// git starts helpers of its own (git-remote-https, ssh, index-pack). A new session makes
 	// git the leader of a process group that holds all of them, so a cancel reaches them all.
@@ -144,7 +153,7 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	} else if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 		gerr.ExitCode = exit.ExitCode()
 	}
-	return nil, gerr
+	return stdout.Bytes(), gerr
 }
 
 // baseEnv returns parent with every GIT_* variable removed, except those that choose the ssh

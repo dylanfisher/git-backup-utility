@@ -2,6 +2,7 @@ package s3
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -18,7 +19,7 @@ const packPrefix = "objects/pack/pack-"
 // leaves the bucket: a pack holding objects only the bucket has, as after the cache was lost
 // and rebuilt, stays, since the bucket's archive refs reach them. A pack is checked through
 // its index in the bucket, and one without an index stays, since nothing can tell what it
-// holds. A pack is deleted before its index, so a delete stopped between the two leaves an
+// holds. The index is read as Verify reads it (parseIndex). A pack is deleted before its index, so a delete stopped between the two leaves an
 // index without its pack, which git ignores and the next update deletes.
 func (d *Destination) prune(ctx context.Context, c *s3.Client, prefix, cachePath string, have map[string]int64, loose []objectFile, packs []pack) error {
 	keep := map[string]bool{}
@@ -33,8 +34,8 @@ func (d *Destination) prune(ctx context.Context, c *s3.Client, prefix, cachePath
 		if keep[rel] {
 			continue
 		}
-		if oid, ok := looseOID(rel); ok {
-			oids, looseRels = append(oids, oid), append(looseRels, rel)
+		if raw, ok := looseOID(rel); ok {
+			oids, looseRels = append(oids, hex.EncodeToString([]byte(raw))), append(looseRels, rel)
 			continue
 		}
 		base, ok := strings.CutPrefix(rel, packPrefix)
@@ -77,29 +78,22 @@ func (d *Destination) prune(ctx context.Context, c *s3.Client, prefix, cachePath
 }
 
 // cacheHolds reports whether the cache at cachePath holds every object the index at key, in
-// the bucket, lists.
+// the bucket, lists. An index that isn't whole, by its layout or its checksum, is an error
+// naming key: nothing can tell what its pack holds, so the pack stays, and every update
+// fails until someone replaces or removes the index.
 func (d *Destination) cacheHolds(ctx context.Context, c *s3.Client, cachePath, key string) (bool, error) {
-	idx, err := d.get(ctx, c, key)
+	b, err := d.get(ctx, c, key)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("can't read %s: %w", key, err)
 	}
-	oids, err := d.opts.Git.IndexObjects(ctx, cachePath, idx)
+	idx, err := parseIndex(b)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", key, err)
 	}
+	oids := make([]string, 0, len(idx.oids)/idx.hashLen)
+	for i := 0; i < len(idx.oids); i += idx.hashLen {
+		oids = append(oids, hex.EncodeToString(idx.oids[i:i+idx.hashLen]))
+	}
 	missing, err := d.opts.Git.MissingObjects(ctx, cachePath, oids)
 	return len(missing) == 0, err
-}
-
-// looseOID returns the object ID of rel when it is a loose object's key, objects/xx/yyyy….
-func looseOID(rel string) (string, bool) {
-	rest, ok := strings.CutPrefix(rel, "objects/")
-	if !ok {
-		return "", false
-	}
-	dir, name, ok := strings.Cut(rest, "/")
-	if !ok || len(dir) != 2 || !isOID(dir+name) {
-		return "", false
-	}
-	return dir + name, true
 }

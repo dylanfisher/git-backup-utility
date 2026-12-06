@@ -20,6 +20,7 @@ import (
 var (
 	_ core.Destination = (*Destination)(nil)
 	_ core.Renamer     = (*Destination)(nil)
+	_ core.Verifier    = (*Destination)(nil)
 )
 
 // archiveRefspec copies archive refs without "+" and is fetched without prune: an archive ref
@@ -80,6 +81,40 @@ func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath stri
 		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
 	}
 	return nil
+}
+
+// Verify checks the copy of repo under the root against the cache repo at cachePath (record
+// 0021): git fsck on the copy, then its refs against the cache's (core.CompareRefs). A missing
+// root or copy is a problem; LFS objects aren't checked.
+func (d *Destination) Verify(ctx context.Context, repo core.Repo, cachePath string) error {
+	rel, err := repo.Path()
+	if err != nil {
+		return fmt.Errorf("local destination %s: %w", d.name, err)
+	}
+	if err := d.checkRoot(); err != nil {
+		return err
+	}
+	if err := d.verify(ctx, filepath.Join(d.root, rel), cachePath); err != nil {
+		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
+	}
+	return nil
+}
+
+func (d *Destination) verify(ctx context.Context, dir, cachePath string) error {
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return errors.New("no copy here")
+	} else if err != nil {
+		return err
+	}
+	have, err := d.git.ListRefs(ctx, dir, "")
+	if err != nil {
+		return err
+	}
+	want, err := d.git.ListRefs(ctx, cachePath, "")
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.git.Fsck(ctx, dir), core.CompareRefs(want, have))
 }
 
 // Rename moves the copy of from to where to's copy belongs, for a repo renamed upstream
