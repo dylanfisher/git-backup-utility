@@ -49,7 +49,9 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
   schedule that stopped firing shows, and when no run is recorded: no state file, which also
   says to run `gbu run` or `gbu schedule install`, or one a run would discard. A state file it
   can't read is an error on stderr, exit 1.
-- `version` prints the version set at build time with `-ldflags "-X main.version=…"`.
+- `version` prints the version `scripts/release` sets with `-ldflags "-X main.version=…"`. A
+  `go install` build has none, so it prints the module version from `debug.ReadBuildInfo`, else
+  `devel+<revision>` (with `-dirty` for a modified tree), else `devel`.
 
 **Exit codes.**
 

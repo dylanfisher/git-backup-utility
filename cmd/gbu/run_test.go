@@ -157,7 +157,7 @@ func TestRunCanceledFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	code := cli.Main(ctx, cli.Options{
-		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: version, Clock: clock.Real{},
+		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: buildVersion(), Clock: clock.Real{},
 		Build: func(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination) {
 			srcs, dsts := githubCom.build(cfg, g, creds, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts

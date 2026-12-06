@@ -235,7 +235,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 
 ## Phase 6 — First release
 
-- [ ] **6a ∥ Release build.** `scripts/release`: darwin and linux on amd64 and arm64, version from
+- [x] `6717204` **6a ∥ Release build.** `scripts/release`: darwin and linux on amd64 and arm64, version from
       `VERSION` via `-ldflags`, checksums, into `dist/`. A `go install` build has no `-ldflags`,
       so `gbu version` falls back to the module version from `debug.ReadBuildInfo`. The owner
       tags and publishes. Verify: the darwin/amd64 binary runs `gbu version` on mbp2015 (owner
@@ -329,3 +329,6 @@ One line per entry, dated, newest last.
   The git destination's rename moved to `core.Renamer`; 4a's `Target`/`LeftBehind` are gone.
 - 2026-12-05: 3a merged after the orchestrator's read of the diff. Status exits 1 with no recorded
   run, a failed or canceled last run, or a success older than twice the schedule's interval.
+- 2026-12-05: 6a merged after the orchestrator's read of the diff: `scripts/release` builds four
+  stripped binaries and checksums into `dist/`; `gbu version` falls back to the module version,
+  then `devel+<rev>`.
