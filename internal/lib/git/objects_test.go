@@ -59,7 +59,8 @@ func TestReachableObjects(t *testing.T) {
 	main := listRefs(t, r, dir, "")["refs/heads/main"]
 	missing := strings.Repeat("0", len(main))
 
-	got, err := r.ReachableObjects(t.Context(), dir, []string{main, missing})
+	var got []string
+	err := r.ReachableObjects(t.Context(), dir, []string{main, missing}, func(oid string) { got = append(got, oid) })
 	if err != nil {
 		t.Fatal(err)
 	}
