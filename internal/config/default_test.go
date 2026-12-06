@@ -62,6 +62,7 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
 			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},
 			{Name: "github-file", Settings: FileCredential{Path: "/home/u/.config/gbu/github-token"}},
+			{Name: "github-keychain", Settings: KeychainCredential{}},
 		},
 	}
 	if !reflect.DeepEqual(cfg, want) {

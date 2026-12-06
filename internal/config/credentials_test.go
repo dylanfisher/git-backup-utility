@@ -12,6 +12,7 @@ func TestParseCredentials(t *testing.T) {
     {"kind": "env", "name": "a", "variable": "GITHUB_TOKEN"},
     {"kind": "file", "name": "b", "path": "~/.config/gbu/token"},
     {"kind": "command", "name": "c", "command": "op read 'op://vault/gh/token'"},
+    {"kind": "keychain", "name": "d"},
   ],`)
 
 	cfg, err := parse("c.json", []byte(src), testHome)
@@ -23,6 +24,7 @@ func TestParseCredentials(t *testing.T) {
 		{Name: "a", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},
 		{Name: "b", Settings: FileCredential{Path: "/home/u/.config/gbu/token"}},
 		{Name: "c", Settings: CommandCredential{Command: "op read 'op://vault/gh/token'"}},
+		{Name: "d", Settings: KeychainCredential{}},
 	}
 	if !reflect.DeepEqual(cfg.Credentials, want) {
 		t.Errorf("Credentials =\n%+v\nwant\n%+v", cfg.Credentials, want)
@@ -57,7 +59,7 @@ func TestParseCredentialErrors(t *testing.T) {
 		},
 		{
 			"unknown kind", `"credentials": [{"kind": "keyring", "name": "a"}],`,
-			`4:26: credentials[0].kind: unknown credential kind "keyring"; the kinds are: command, env, file`,
+			`4:26: credentials[0].kind: unknown credential kind "keyring"; the kinds are: command, env, file, keychain`,
 		},
 		{
 			"missing key", `"credentials": [{"kind": "env", "name": "a"}],`,

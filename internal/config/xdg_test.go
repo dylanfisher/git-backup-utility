@@ -11,26 +11,30 @@ func TestDirs(t *testing.T) {
 		name                string
 		env                 map[string]string
 		config, state, data string
+		secrets             string
 	}{
 		{
-			name:   "defaults under home",
-			config: "/home/u/.config/gbu/config.json",
-			state:  "/home/u/.local/state/gbu",
-			data:   "/home/u/.local/share/gbu",
+			name:    "defaults under home",
+			config:  "/home/u/.config/gbu/config.json",
+			state:   "/home/u/.local/state/gbu",
+			data:    "/home/u/.local/share/gbu",
+			secrets: "/home/u/.config/gbu/secrets",
 		},
 		{
-			name:   "absolute XDG variables win",
-			env:    map[string]string{"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s/", "XDG_DATA_HOME": "/d"},
-			config: "/c/gbu/config.json",
-			state:  "/s/gbu",
-			data:   "/d/gbu",
+			name:    "absolute XDG variables win",
+			env:     map[string]string{"XDG_CONFIG_HOME": "/c", "XDG_STATE_HOME": "/s/", "XDG_DATA_HOME": "/d"},
+			config:  "/c/gbu/config.json",
+			state:   "/s/gbu",
+			data:    "/d/gbu",
+			secrets: "/c/gbu/secrets",
 		},
 		{
-			name:   "relative XDG variables are ignored, as the spec says",
-			env:    map[string]string{"XDG_CONFIG_HOME": "c", "XDG_STATE_HOME": "./s", "XDG_DATA_HOME": "~/d"},
-			config: "/home/u/.config/gbu/config.json",
-			state:  "/home/u/.local/state/gbu",
-			data:   "/home/u/.local/share/gbu",
+			name:    "relative XDG variables are ignored, as the spec says",
+			env:     map[string]string{"XDG_CONFIG_HOME": "c", "XDG_STATE_HOME": "./s", "XDG_DATA_HOME": "~/d"},
+			config:  "/home/u/.config/gbu/config.json",
+			state:   "/home/u/.local/state/gbu",
+			data:    "/home/u/.local/share/gbu",
+			secrets: "/home/u/.config/gbu/secrets",
 		},
 	}
 	for _, tt := range tests {
@@ -46,6 +50,7 @@ func TestDirs(t *testing.T) {
 				{"FilePath", FilePath, tt.config},
 				{"StateDir", StateDir, tt.state},
 				{"DataDir", DataDir, tt.data},
+				{"SecretsDir", SecretsDir, tt.secrets},
 			} {
 				got, err := c.fn(env)
 				if err != nil || got != c.want {

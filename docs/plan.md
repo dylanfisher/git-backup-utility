@@ -159,7 +159,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       timer) and `schedule/cron`. The adapter is picked by OS, and the config can override it.
       Records: 0002, 0006. Verify: the files written into a temp home match golden files, and
       `launchctl`, `systemctl` and `crontab` go through a fake command runner (AGENTS.md).
-- [ ] **3c ∥ Keychain.** `gbu auth set <name> --from-command "<cmd>"`, `gbu auth remove`, and the
+- [x] `a20bbdb` **3c ∥ Keychain.** `gbu auth set <name> --from-command "<cmd>"`, `gbu auth remove`, and the
       `keychain` source. Adapters `secret/keychain` (runs `/usr/bin/security`),
       `secret/secrettool`, and `secret/file` (a `0600` file). The secret goes to the store on the
       child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
@@ -319,3 +319,7 @@ One line per entry, dated, newest last.
 - 2026-12-05: 2c merged after security review (PASS); fixed from it: a host holding `=` or `*`
   could inject a credential helper, plain http now carries a token only to loopback, and errors
   drop userinfo. 2c also gave the `git` destination an optional `credential` for https pushes.
+- 2026-12-05: 3c merged after security review (PASS); fixed from it: `auth remove` left a stale
+  copy in a store read later, a long name could split `security -i`'s line, the file store accepted
+  a folder or file others could swap, and keychain secrets that wouldn't read back are refused.
+  Without a session bus, Linux now stores and reads files only.
