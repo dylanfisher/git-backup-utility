@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- gbu-job: eyJFdmVyeSI6MiwiSG91ciI6MywiTWludXRlIjo3LCJBcmdzIjpbIi9vcHQvZ2J1IFx1MDAyNiBjby9nYnUiLCJydW4iLCItLWNvbmZpZyIsIi9Vc2Vycy91Ly5jb25maWcvZ2J1L1x1MDAzY2NvbmZpZ1x1MDAzZS5qc29uIl0sIkVudiI6WyJQQVRIPS9vcHQvaG9tZWJyZXcvYmluOi91c3IvYmluOi9iaW4iLCJYREdfU1RBVEVfSE9NRT0vVXNlcnMvdS9zdGF0ZSJdLCJMb2dGaWxlIjoiL1VzZXJzL3Uvc3RhdGUvZ2J1L3NjaGVkdWxlLmxvZyJ9 -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.github.dylanfisher.gbu</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/gbu &amp; co/gbu</string>
+		<string>run</string>
+		<string>--config</string>
+		<string>/Users/u/.config/gbu/&lt;config&gt;.json</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+		<key>XDG_STATE_HOME</key>
+		<string>/Users/u/state</string>
+	</dict>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>7</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/u/state/gbu/schedule.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/u/state/gbu/schedule.log</string>
+</dict>
+</plist>

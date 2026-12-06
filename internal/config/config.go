@@ -21,6 +21,8 @@ type Config struct {
 	Destinations []Destination
 	// Concurrency is how many repos a run fetches at the same time. It is at least 1.
 	Concurrency int
+	// Schedule is when and how "gbu schedule install" has the OS run the backup.
+	Schedule Schedule
 	// Credentials lists where secrets come from, in file order. It may be empty.
 	Credentials []Credential
 }
