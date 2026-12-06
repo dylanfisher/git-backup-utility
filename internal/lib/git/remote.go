@@ -140,3 +140,78 @@ func WithoutUserinfo(remote string) string {
 	}
 	return remote
 }
+
+// RemoteRefsOptions configures RemoteRefs.
+type RemoteRefsOptions struct {
+	// InitBare runs `git init --bare` on the remote's path before listing, so a missing
+	// repository is created. It works over ssh and for a file:// remote, where git starts a
+	// command on the remote side; over http it has no effect. Init on an existing repository
+	// leaves its refs alone.
+	InitBare bool
+	// HEAD, with InitBare, is the ref the remote's HEAD is pointed at after the init, such as
+	// "refs/heads/main". Empty leaves HEAD as it is.
+	HEAD string
+}
+
+// initScript is the upload-pack command that RemoteRefs runs with InitBare. git appends the
+// repository path, quoted, after HEAD, so the path reaches the script as $2 and is never
+// parsed by the shell. A path git sends as ~/x, from ssh://host/~/x, is made relative to the
+// ssh login's folder, the home folder, since git init doesn't expand ~ the way upload-pack
+// does. Init writes nothing to standard output, which carries the protocol.
+const initScript = `p=$2; case $p in "~/"*) p=${p#"~/"};; esac; ` +
+	`git init --quiet --bare -- "$p" >/dev/null || exit; ` +
+	`if [ -n "$1" ]; then git --git-dir="$p" symbolic-ref HEAD "$1" || exit; fi; ` +
+	`exec git upload-pack -- "$2"`
+
+// RemoteRefs returns the refs of remote as ref name to object ID, without HEAD and without the
+// peeled entries of annotated tags. A missing repository fails with git's message unless
+// opts.InitBare creates it.
+func (r *Runner) RemoteRefs(ctx context.Context, remote string, opts RemoteRefsOptions) (map[string]string, error) {
+	if err := checkRemote(remote); err != nil {
+		return nil, err
+	}
+	args := []string{"ls-remote", "--refs"}
+	if opts.InitBare {
+		if strings.ContainsRune(opts.HEAD, 0) {
+			return nil, fmt.Errorf("git: HEAD %q contains a NUL byte", opts.HEAD)
+		}
+		args = append(args, "--upload-pack=sh -c "+shellQuote(initScript)+" gbu-init "+shellQuote(opts.HEAD))
+	}
+	out, err := r.Run(ctx, Cmd{Args: append(args, endOfOptions, remote)})
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		oid, name, ok := strings.Cut(strings.TrimRight(line, "\n"), "\t")
+		if !ok {
+			return nil, fmt.Errorf("git ls-remote: unrecognized line %q", line)
+		}
+		refs[name] = oid
+	}
+	return refs, nil
+}
+
+// Push sends refspecs from the repository at gitDir to remote in one atomic push: every ref
+// update and deletion takes effect at the remote, or none does. With prune, refs under a
+// refspec's destination that the repository at gitDir lacks are deleted at the remote. Tags
+// are not followed and no local hook runs.
+func (r *Runner) Push(ctx context.Context, gitDir, remote string, refspecs []string, prune bool) error {
+	if err := checkRemote(remote); err != nil {
+		return err
+	}
+	if len(refspecs) == 0 {
+		return errors.New("git: push needs at least one refspec")
+	}
+	args := []string{"push", "--atomic", "--quiet", "--no-verify", "--no-follow-tags"}
+	if prune {
+		args = append(args, "--prune")
+	}
+	args = append(args, endOfOptions, remote)
+	args = append(args, refspecs...)
+	_, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: args})
+	return err
+}
+
+// shellQuote returns s in single quotes for a POSIX shell, each ' written as '\''.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
