@@ -23,13 +23,17 @@ left out. Verify writes nothing to the cache, a destination or a source.
 
 **Cache.** `git fsck --full --no-dangling`. Dangling objects are normal in a cache: staging and
 archiving leave them. fsck's stdout (missing objects, broken links) and stderr go into the
-report, each line once. A repo the state records with no cache folder fails.
+report, each line once. A repo the state records with no cache folder fails. Without
+`--strict`, fsck still treats some flaws of old upstream history as errors, such as a commit
+with a bad timezone (`badTimezone`); a repo that has one fails verify every time, at the cache
+and at each `local` copy. There is no opt-out for now.
 
 **Refs, every kind** (`core.CompareRefs`). Branches and tags must match the cache's exactly;
 every archive ref of the cache must be at the destination at the same object; archive refs only
 the destination holds pass, since a rebuilt cache lacks them and an update adds some at the
 destination alone. Staging and other refs are left out. At most 10 differences are named, then a
-count of the rest.
+count of the rest. Not compared: `HEAD` and so the default branch, and refs outside
+`refs/heads/`, `refs/tags/` and `refs/gbu/archive/`.
 
 **`local`.** The same fsck as the cache, plus the ref comparison. A missing root or copy fails.
 
@@ -41,12 +45,19 @@ holds the objects is its host's job: gbu can't read them without a fetch.
 
 - The prefix must hold `HEAD` (the mark of a whole copy in 0017) and `packed-refs`, which is
   parsed as strictly as an update does and compared with the cache's refs.
+- Verify downloads whole only `packed-refs` and the indexes, and refuses either above a limit,
+  by the listed size and again while reading: 64 MiB for `packed-refs` (about 700,000 refs)
+  and 512 MiB for an index (about 19 million objects at 28 bytes each in a SHA-1 repo, twice
+  the Linux kernel's). One over the limit is a problem for that copy.
 - Every `objects/pack/pack-*.idx` is downloaded and must be a version 2 index whose layout fits
   and whose trailing checksum matches its content (SHA-1 or SHA-256, whichever fits). Its pack
   must be there, and its last 20 or 32 bytes, read with one ranged GET, must be the pack
-  checksum the index names. This catches a missing, truncated or replaced pack.
+  checksum the index names. This catches a missing, truncated or replaced pack. An index or
+  pack the store won't serve, such as an empty pack whose ranged read gets 416, is a problem
+  naming its key, and the rest of the repo is still checked.
 - Every object a `packed-refs` ref names, and every object the cache reaches from those refs
-  (`git rev-list --objects`), must be listed in a good index or be a loose object. A ref whose
+  (`git rev-list --objects`, read as it streams, each ID looked up as it arrives), must be
+  listed in a good index or be a loose object. A ref whose
   object the cache lacks, such as an archive ref only the bucket holds, is checked at its tip
   only. A pack without an index counts for nothing, and isn't a problem by itself: an
   interrupted update leaves one.
@@ -54,7 +65,8 @@ holds the objects is its host's job: gbu can't read them without a fetch.
 **Output and exit codes**, as for `gbu status` ([0009](0009-cli-commands-and-exit-codes.md)).
 stdout gets a line per copy, `<repo>: cache ok`, `<repo>: destination <name> ok` or `… failed:`
 with the problems indented below, and a last line that starts with `verify ok:`,
-`verify failed:` or `verify canceled:`. The log on stderr has a line per repo. Exit 0 when every
+`verify failed:` or `verify canceled:`. A repo whose check a cancel cut short is left out of
+the report. The log on stderr has a line per repo. Exit 0 when every
 copy passed; 1 when any failed, the run was canceled, no run is recorded, or the state can't be
 used; 3 when a run holds the lock; 2 for usage.
 
@@ -93,6 +105,7 @@ problem. All three kinds implement it; `gbu verify` fails a destination that doe
 
 `gbu verify` tells a person whether each copy would restore, short of reading s3 pack contents
 and `git` target objects. LFS objects aren't checked at any destination. s3 verify downloads
-every index, a few percent of the repo's size, and holds every object ID of the repo in memory;
-for a repo of millions of objects that is hundreds of megabytes. A destination that missed the
+every index, a few percent of the repo's size. It keeps only the sorted ID tables of a repo's
+good indexes, 20 or 32 bytes per object, and looks each reachable object up by binary search:
+about 20 MB for a million objects, plus one index while it is read, at most 512 MiB. A destination that missed the
 last run fails verify until the next run updates it, which is the truth about that copy.
