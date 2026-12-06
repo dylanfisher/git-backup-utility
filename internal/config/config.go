@@ -25,6 +25,9 @@ type Config struct {
 	// RepackInterval is how often a run repacks each cache repo and each local copy, from
 	// "repack_days". It is a whole number of days, at least one.
 	RepackInterval time.Duration
+	// ArchiveRetention is how long archive refs are kept, from "archive_days": a whole number
+	// of days, at least seven. Zero, when the key is absent, keeps them forever.
+	ArchiveRetention time.Duration
 	// Schedule is when and how "gbu schedule install" has the OS run the backup.
 	Schedule Schedule
 	// Credentials lists where secrets come from, in file order. It may be empty.

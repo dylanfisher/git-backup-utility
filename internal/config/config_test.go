@@ -73,6 +73,36 @@ func TestParseSetConcurrency(t *testing.T) {
 	}
 }
 
+// archive_days is optional: absent keeps archive refs forever, and a value is from 7 to
+// 36500. Zero is refused rather than read as "forever", so a value always means a retention.
+func TestParseArchiveDays(t *testing.T) {
+	t.Parallel()
+	cfg, err := parse("c.json", []byte(validSrc(`  "concurrency": 4`)), testHome)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if cfg.ArchiveRetention != 0 {
+		t.Errorf("ArchiveRetention without the key = %v, want 0", cfg.ArchiveRetention)
+	}
+	cfg, err = parse("c.json", []byte(validSrc(`  "archive_days": 90`)), testHome)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if want := 90 * 24 * time.Hour; cfg.ArchiveRetention != want {
+		t.Errorf("ArchiveRetention = %v, want %v", cfg.ArchiveRetention, want)
+	}
+	for src, want := range map[string]string{
+		`  "archive_days": 0`:     `archive_days: must be at least 7, got 0`,
+		`  "archive_days": 6`:     `archive_days: must be at least 7, got 6`,
+		`  "archive_days": 36501`: `archive_days: must be at most 36500, got 36501`,
+	} {
+		_, err := parse("c.json", []byte(validSrc(src)), testHome)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("parse(%s) = %v, want %q", src, err, want)
+		}
+	}
+}
+
 func TestParseRepackDays(t *testing.T) {
 	t.Parallel()
 	cfg, err := parse("c.json", []byte(validSrc(`  "repack_days": 30`)), testHome)

@@ -12,7 +12,7 @@ kind of destination by hand. Until then, keep another backup.
 
 - `gbu run` mirrors every repo your sources list into a cache, brings each destination up to
   date from it, then exits. A branch that is deleted or force-pushed upstream is kept as an
-  archived ref, never lost.
+  archived ref, forever unless the config's `archive_days` sets how long.
 - `gbu schedule install` adds a launchd job (macOS) or a systemd timer or cron entry (Linux).
   Daily by default; the config sets the schedule.
 - Credentials are never stored in the config. Each one names a source: a command such as
@@ -45,7 +45,8 @@ gbu backs up a repo that uses LFS without its LFS objects, and logs a warning.
    key.
 2. If a credential is of kind `keychain`, store its secret once:
    `gbu auth set github --from-command "op read op://Private/gbu-github/token"`.
-3. `gbu run --dry-run` lists what would be backed up, and writes nothing.
+3. `gbu run --dry-run` lists what would be backed up, and writes nothing. With `archive_days`
+   set, it also lists each archived ref a run would remove, and where.
 4. `gbu run` backs everything up once. The summary goes to stdout and the log to stderr.
 5. `gbu schedule install` has the OS run `gbu run` on the config's schedule.
    `gbu schedule status` checks the entry and `gbu schedule remove` deletes it.

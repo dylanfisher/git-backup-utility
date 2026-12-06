@@ -56,6 +56,12 @@ not TOML or YAML.
     from opening thousands of connections to one host.
   - `repack_days` defaults to 7 and runs from 1 to 365: how many days pass between repacks of
     each cache repo and each `local` copy ([0004](0004-run-and-mirror-cache.md)).
+  - `archive_days` has no default and runs from 7 to 36500: how many days archive refs are
+    kept, in the cache and at every destination ([0004](0004-run-and-mirror-cache.md),
+    Archive retention). Absent keeps them forever. Zero is refused rather than read as
+    forever, so a value always means a retention; the floor of a week stops a value meant in
+    months or years from removing a force-push's history before anyone looks. It is one
+    top-level key, not a per-destination one, so every place keeps the same archive refs.
   - An optional key that is absent and has no default reads as its type's zero value. The
     default file shows such a key commented out.
   - Paths in the config (a `local` destination's `path`, a path in a `list` source's `repos`)
@@ -156,3 +162,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   repacked, and the `repack_days` key ([0004](0004-run-and-mirror-cache.md)).
 - 2026-12-05: step 6b. Where the generated config reference lives, and how the gate keeps it
   current.
+- 2026-12-05: step 5d. The optional `archive_days` key, 7 to 36500, absent keeping archive
+  refs forever.

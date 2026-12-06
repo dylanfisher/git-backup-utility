@@ -17,6 +17,7 @@ what leaving it out does.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
+| `archive_days` | integer, 7 to 36500 |  | How many days archive refs, the history kept when a branch or tag is deleted or rewritten upstream, are kept in the cache and at every destination, from 7 to 36500. Leave it out to keep them forever. Removing a ref frees no space. Example: `365`. |
 | `at` | string | `"03:00"` | The local time the scheduled backup runs, as HH:MM in 24-hour time. An hourly schedule uses only the minutes. |
 | `concurrency` | integer, 1 to 64 | `4` | How many repos a run fetches at the same time, from 1 to 64. |
 | `credentials` | list of credentials |  | See [credentials](#credentials). |
