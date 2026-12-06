@@ -145,11 +145,11 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       clones with the fine-grained token; if it can't, amend 0003's token advice.
 
 **Gate:** `./scripts/check`.
-**Result:** —
+**Result:** built and merged (2a `45dd611`, 2b `5fb224c`, 2c `24f8715`, 2d `bc19213`); the owner's real run is still to do.
 
 ## Phase 3 — Run unattended
 
-- [ ] **3a ∥ `gbu status`.** Reads the state file: the last run's time and outcome, failing repos
+- [x] `8aa6b62` **3a ∥ `gbu status`.** Reads the state file: the last run's time and outcome, failing repos
       with their errors, repos gone upstream. It flags a last successful run older than twice the
       schedule's interval and exits non-zero for it, so a schedule that stopped firing is visible.
       Verify: golden-output tests from fixture state, with the injected clock for the stale case.
@@ -327,3 +327,5 @@ One line per entry, dated, newest last.
   wrote a state the next run discarded, a stray `}` passed the strict read, the state is now saved
   after each move so a crashed chain self-heals, and "gone upstream" became "no longer listed".
   The git destination's rename moved to `core.Renamer`; 4a's `Target`/`LeftBehind` are gone.
+- 2026-12-05: 3a merged after the orchestrator's read of the diff. Status exits 1 with no recorded
+  run, a failed or canceled last run, or a success older than twice the schedule's interval.

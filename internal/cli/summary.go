@@ -115,16 +115,28 @@ func (t *totals) add(r core.RepoResult) {
 	}
 }
 
+// The outcomes of a run, as the summary's last line and gbu status name them.
+const (
+	outcomeOK       = "ok"
+	outcomeFailed   = "failed"
+	outcomeCanceled = "canceled"
+)
+
+// runOutcome returns a run's outcome. A canceled run also failed; canceled is the more specific.
+func runOutcome(canceled, failed bool) string {
+	switch {
+	case canceled:
+		return outcomeCanceled
+	case failed:
+		return outcomeFailed
+	}
+	return outcomeOK
+}
+
 // line returns the summary's last line. It starts with the outcome, so a reader or a grep of
 // a log finds it first: "ok", "failed" or "canceled".
 func (t totals) line(s core.Summary) string {
-	outcome := "ok"
-	switch {
-	case s.Canceled:
-		outcome = "canceled"
-	case s.Failed():
-		outcome = "failed"
-	}
+	outcome := runOutcome(s.Canceled, s.Failed())
 	took := s.Finished.Sub(s.Started).Round(100 * time.Millisecond)
 	if s.DryRun {
 		return fmt.Sprintf("dry run %s: %d of %d %s would be backed up; nothing was written\n",
@@ -167,8 +179,11 @@ func plural(n int, noun string) string {
 
 // indent returns err's message with every line after the first indented, so git's multi-line
 // stderr stays under the line it belongs to.
-func indent(err error) string {
-	lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
+func indent(err error) string { return indentText(err.Error()) }
+
+// indentText returns s with every line after the first indented, as indent does for an error.
+func indentText(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
 	for i := 1; i < len(lines); i++ {
 		if lines[i] != "" { // an empty line stays empty, with no trailing spaces in a log
 			lines[i] = "    " + lines[i]

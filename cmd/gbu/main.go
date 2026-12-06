@@ -48,7 +48,7 @@ type githubHosts struct{ api, git string }
 // process, in a temporary home, with github sources at gh.
 func run(ctx context.Context, args []string, env config.Env, gh githubHosts, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
-		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: gh.build,
+		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Clock: clock.Real{}, Build: gh.build,
 		Scheduler: scheduler, Executable: os.Executable,
 		Credentials: credentials, Store: store,
 	})

@@ -255,3 +255,39 @@ func TestRunStopsOnAnUnreadableState(t *testing.T) {
 		t.Errorf("cache made despite the error: %v", err)
 	}
 }
+
+// ReadState tells a missing file, a file that doesn't match gbu's shape, and a file it can't
+// read apart, so gbu status can say which.
+func TestReadState(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	good := write("good.json", `{"last_success": "2026-12-05T03:00:00Z", "repos": {"id:1": {"id": "1", "host": "h", "owner": "o", "name": "n", "sources": ["s"], "result": {"status": "ok", "at": "2026-12-05T03:00:00Z"}}}}`)
+	st, err := core.ReadState(good)
+	if err != nil {
+		t.Fatalf("ReadState(good) error = %v", err)
+	}
+	if want := time.Date(2026, 12, 5, 3, 0, 0, 0, time.UTC); !st.LastSuccess.Equal(want) || st.Repos["id:1"] == nil {
+		t.Errorf("ReadState(good) = %+v, want the file's contents", st)
+	}
+	if _, err := core.ReadState(filepath.Join(dir, "missing.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadState(missing) error = %v, want fs.ErrNotExist", err)
+	}
+	for name, body := range map[string]string{
+		"not JSON":  "{garbage",
+		"bad place": `{"repos": {"id:x": {"host": "h", "owner": "..", "name": "n", "sources": [], "result": {"status": "ok", "at": "2026-12-05T09:00:00Z"}}}}`,
+	} {
+		if _, err := core.ReadState(write(name, body)); !errors.Is(err, core.ErrStateMismatch) {
+			t.Errorf("ReadState(%s) error = %v, want ErrStateMismatch", name, err)
+		}
+	}
+	if _, err := core.ReadState(dir); err == nil || errors.Is(err, core.ErrStateMismatch) || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadState(a folder) error = %v, want a read error", err)
+	}
+}
