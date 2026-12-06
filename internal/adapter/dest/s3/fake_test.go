@@ -114,6 +114,13 @@ func (f *fakeS3) setObject(key string, b []byte) {
 	f.objects[key] = b
 }
 
+// deleteObject removes key, as another writer of the bucket could.
+func (f *fakeS3) deleteObject(key string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.objects, key)
+}
+
 // object returns the content of key, and whether it exists.
 func (f *fakeS3) object(key string) ([]byte, bool) {
 	f.mu.Lock()
@@ -234,6 +241,19 @@ func (f *fakeS3) handle(w http.ResponseWriter, r *http.Request, op, key string, 
 			return
 		}
 		w.Header().Set("ETag", etag(b))
+		if n, ok := suffixRange(r.Header.Get("Range")); ok && op == "GetObject" {
+			if len(b) == 0 {
+				// S3 answers any range of an empty object so.
+				f.writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange")
+				return
+			}
+			n = min(n, len(b))
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", len(b)-n, len(b)-1, len(b)))
+			w.Header().Set("Content-Length", strconv.Itoa(n))
+			w.WriteHeader(http.StatusPartialContent)
+			f.send(w, b[len(b)-n:])
+			return
+		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 		if op == "GetObject" {
 			f.send(w, b)
@@ -375,6 +395,17 @@ func (f *fakeS3) writeError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
 	f.send(w, fmt.Appendf(nil, "%s<Error><Code>%s</Code><Message>%s</Message></Error>", xml.Header, code, code))
+}
+
+// suffixRange reads a Range header of the one form the destination sends, bytes=-<n>, the
+// last n bytes.
+func suffixRange(h string) (int, bool) {
+	v, ok := strings.CutPrefix(h, "bytes=-")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil && n > 0
 }
 
 func etag(b []byte) string {

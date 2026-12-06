@@ -64,6 +64,9 @@ type Destination struct {
 	opts Options
 	// partSize is the size of a multipart upload's parts; the partSize constant outside tests.
 	partSize int64
+	// indexLimit and refsLimit are the largest pack index and packed-refs Verify downloads;
+	// the constants of those names outside tests.
+	indexLimit, refsLimit int64
 
 	mu sync.Mutex
 	s3 *s3.Client
@@ -72,7 +75,7 @@ type Destination struct {
 // New returns a destination for the bucket opts names. It makes no request until the first
 // update.
 func New(opts Options) *Destination {
-	return &Destination{opts: opts, partSize: partSize}
+	return &Destination{opts: opts, partSize: partSize, indexLimit: indexLimit, refsLimit: refsLimit}
 }
 
 // Name returns the destination's name from the config.
