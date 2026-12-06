@@ -8,14 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-// lfsObjects is where git-lfs keeps a repo's objects, below its git folder. Each file is named
-// by its content's SHA-256, so a file of the same name holds the same bytes.
-var lfsObjects = filepath.Join("lfs", "objects")
-
-// lfsTmp is git-lfs's folder for files on their way into lfsObjects. A copy is written there and
-// renamed into place, so an interrupted copy never leaves half an object under its name.
+// lfsTmp is git-lfs's folder for files on their way into its objects folder. A copy is written
+// there and renamed into place, so an interrupted copy never leaves half an object under its
+// name. Objects are named by their content's SHA-256, so one of the same name is the same.
 var lfsTmp = filepath.Join("lfs", "tmp")
 
 // copyLFSObjects copies into the repo at dir each LFS object of the cache repo at cachePath that
@@ -24,7 +23,7 @@ var lfsTmp = filepath.Join("lfs", "tmp")
 // nothing. Anything in the cache's store but folders and plain files is an error, since
 // git-lfs writes nothing else there.
 func copyLFSObjects(ctx context.Context, cachePath, dir string) error {
-	src := filepath.Join(cachePath, lfsObjects)
+	src := git.LFSObjects(cachePath)
 	if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -39,7 +38,7 @@ func copyLFSObjects(ctx context.Context, cachePath, dir string) error {
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(dir, lfsObjects, rel)
+		dst := filepath.Join(git.LFSObjects(dir), rel)
 		switch {
 		case e.IsDir():
 			return os.MkdirAll(dst, 0o777)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,11 @@ import (
 
 // ErrNoLFS means git has no lfs command: git-lfs isn't installed, or isn't on PATH.
 var ErrNoLFS = errors.New("git: git-lfs isn't installed")
+
+// LFSObjects returns the folder where git-lfs keeps the objects of the repository at gitDir.
+// Each file in it is named by its content's SHA-256, so a file of the same name holds the same
+// bytes.
+func LFSObjects(gitDir string) string { return filepath.Join(gitDir, "lfs", "objects") }
 
 // gitattributes is the file whose filter=lfs lines mark the paths git-lfs stores.
 const gitattributes = ".gitattributes"
