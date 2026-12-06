@@ -10,7 +10,7 @@ import (
 
 // summary returns a run's summary as plain text for stdout, which reads the same in a terminal
 // and in a scheduler's log: a line per source, a line per repo with what it archived, moved
-// and any destination that failed, a line per repo gone upstream, and a last line with the
+// and any destination that failed, a line per repo its sources no longer list, and a last line with the
 // totals that starts with the outcome. It never prints a clone URL, which may hold a
 // password; a repo is named by its folder.
 func summary(s core.Summary) string {
@@ -32,8 +32,8 @@ func summary(s core.Summary) string {
 		t.add(r)
 		writeRepo(&b, r)
 	}
-	for _, g := range s.Gone {
-		fmt.Fprintf(&b, "gone upstream, backup kept: %s\n", g)
+	for _, u := range s.Unlisted {
+		fmt.Fprintf(&b, "no longer listed by its sources, backup kept: %s\n", u)
 	}
 	if s.StateErr != nil {
 		fmt.Fprintf(&b, "state: %s\n", indent(s.StateErr))

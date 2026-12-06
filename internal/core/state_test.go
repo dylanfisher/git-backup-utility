@@ -115,8 +115,9 @@ func TestDryRunWritesNoState(t *testing.T) {
 }
 
 // The plan's check for a deletion: a repo the source no longer lists keeps its backup and is
-// flagged gone upstream, and the run doesn't fail for it.
-func TestRunFlagsAVanishedRepoGone(t *testing.T) {
+// flagged as no longer listed, and the run doesn't fail for it. A source's filters can drop a
+// repo as well as a deletion can, so the flag doesn't claim the repo is gone upstream.
+func TestRunFlagsAnUnlistedRepo(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	a, b := f.twoRepos()
@@ -127,14 +128,14 @@ func TestRunFlagsAVanishedRepoGone(t *testing.T) {
 	if s.Failed() {
 		t.Fatalf("run failed: %+v", s)
 	}
-	if !slices.Equal(s.Gone, []string{"example.com/o/b.git"}) {
-		t.Errorf("summary Gone = %v, want [example.com/o/b.git]", s.Gone)
+	if !slices.Equal(s.Unlisted, []string{"example.com/o/b.git"}) {
+		t.Errorf("summary Unlisted = %v, want [example.com/o/b.git]", s.Unlisted)
 	}
-	if e := f.repoState(b); !e.GoneSince.Equal(t0.Add(time.Hour)) {
-		t.Errorf("b gone since %v, want %v", e.GoneSince, t0.Add(time.Hour))
+	if e := f.repoState(b); !e.UnlistedSince.Equal(t0.Add(time.Hour)) {
+		t.Errorf("b unlisted since %v, want %v", e.UnlistedSince, t0.Add(time.Hour))
 	}
-	if e := f.repoState(a); !e.GoneSince.IsZero() {
-		t.Errorf("a gone since %v, want listed", e.GoneSince)
+	if e := f.repoState(a); !e.UnlistedSince.IsZero() {
+		t.Errorf("a unlisted since %v, want listed", e.UnlistedSince)
 	}
 	if _, err := os.Stat(filepath.Join(f.root, "example.com", "o", "b.git", "HEAD")); err != nil {
 		t.Errorf("b's cache: %v", err)
@@ -143,13 +144,13 @@ func TestRunFlagsAVanishedRepoGone(t *testing.T) {
 	// A later run keeps the date it first went.
 	f.clock.Advance(time.Hour)
 	f.runWith(f.options(coretest.NewSource("src", a)))
-	if e := f.repoState(b); !e.GoneSince.Equal(t0.Add(time.Hour)) {
-		t.Errorf("b gone since %v after another run, want %v", e.GoneSince, t0.Add(time.Hour))
+	if e := f.repoState(b); !e.UnlistedSince.Equal(t0.Add(time.Hour)) {
+		t.Errorf("b unlisted since %v after another run, want %v", e.UnlistedSince, t0.Add(time.Hour))
 	}
 }
 
 // The plan's check for a repo that comes back: listed again, it loses its flag.
-func TestRunClearsGoneWhenARepoComesBack(t *testing.T) {
+func TestRunClearsTheFlagWhenARepoComesBack(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	a, b := f.twoRepos()
@@ -157,17 +158,17 @@ func TestRunClearsGoneWhenARepoComesBack(t *testing.T) {
 
 	s := f.runWith(f.options(coretest.NewSource("src", a, b)))
 
-	if s.Failed() || len(s.Gone) != 0 {
-		t.Errorf("run failed = %v, Gone = %v; want ok and none gone", s.Failed(), s.Gone)
+	if s.Failed() || len(s.Unlisted) != 0 {
+		t.Errorf("run failed = %v, Unlisted = %v; want ok and none unlisted", s.Failed(), s.Unlisted)
 	}
-	if e := f.repoState(b); !e.GoneSince.IsZero() || e.Result.Status != core.StatusOK {
+	if e := f.repoState(b); !e.UnlistedSince.IsZero() || e.Result.Status != core.StatusOK {
 		t.Errorf("b = %+v, want listed and ok", e)
 	}
 }
 
 // The plan's check for a listing error: a source that fails to list, wholly or partly, flags
-// none of its repos gone, and neither does a source that left the config.
-func TestRunFlagsNothingGoneAfterAListingError(t *testing.T) {
+// none of its repos unlisted, and neither does a source that left the config.
+func TestRunFlagsNothingAfterAListingError(t *testing.T) {
 	t.Parallel()
 	for name, src := range map[string]func(a core.Repo) *coretest.Source{
 		"failed": func(core.Repo) *coretest.Source {
@@ -189,11 +190,11 @@ func TestRunFlagsNothingGoneAfterAListingError(t *testing.T) {
 
 			s := f.runWith(f.options(src(a)))
 
-			if len(s.Gone) != 0 {
-				t.Errorf("Gone = %v, want none", s.Gone)
+			if len(s.Unlisted) != 0 {
+				t.Errorf("Unlisted = %v, want none", s.Unlisted)
 			}
-			if e := f.repoState(b); !e.GoneSince.IsZero() {
-				t.Errorf("b gone since %v, want not flagged", e.GoneSince)
+			if e := f.repoState(b); !e.UnlistedSince.IsZero() {
+				t.Errorf("b unlisted since %v, want not flagged", e.UnlistedSince)
 			}
 		})
 	}

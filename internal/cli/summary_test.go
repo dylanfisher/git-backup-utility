@@ -60,7 +60,7 @@ run failed: 3 repos, 1 ok, 2 failed, 1 destination update failed, 1 source faile
 	}
 }
 
-func TestSummaryOfRenamesAndGoneRepos(t *testing.T) {
+func TestSummaryOfRenamesAndUnlistedRepos(t *testing.T) {
 	t.Parallel()
 	s := core.Summary{
 		Started: t0, Finished: t0,
@@ -78,7 +78,7 @@ func TestSummaryOfRenamesAndGoneRepos(t *testing.T) {
 				Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}, {Name: "nas", Status: core.StatusSkipped}},
 			},
 		},
-		Gone:     []string{"github.com/me/gone.git"},
+		Unlisted: []string{"github.com/me/gone.git"},
 		StateErr: errors.New("save the run state: disk full"),
 	}
 
@@ -89,7 +89,7 @@ github.com/me/new.git: ok, 0 refs changed
   destination disk: moved from github.com/me/old.git
   destination nas: the old copy stays at ssh://nas/me/old.git
 github.com/me/b.git: failed: renamed upstream from github.com/me/a.git, but its cache folder can't move there
-gone upstream, backup kept: github.com/me/gone.git
+no longer listed by its sources, backup kept: github.com/me/gone.git
 state: save the run state: disk full
 run failed: 2 repos, 1 ok, 1 failed, 0 refs archived, in 0s
 `

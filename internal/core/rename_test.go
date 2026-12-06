@@ -32,8 +32,8 @@ func TestRunMovesTheCacheOfARenamedRepo(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.root, "example.com", "o", "a.git")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("old cache folder: %v, want gone", err)
 	}
-	if e := f.repoState(moved); e.Place != (core.Place{Host: "example.com", Owner: "p", Name: "c"}) || !e.GoneSince.IsZero() {
-		t.Errorf("state = %+v, want the new place and not gone", e)
+	if e := f.repoState(moved); e.Place != (core.Place{Host: "example.com", Owner: "p", Name: "c"}) || !e.UnlistedSince.IsZero() {
+		t.Errorf("state = %+v, want the new place and listed", e)
 	}
 	// The fake destination is no Renamer, so its old copy stays, and the summary says where.
 	if d := s.Repos[0].Destinations[0]; d.Left != "example.com/o/a.git" || d.Status != core.StatusOK {

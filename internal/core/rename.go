@@ -19,12 +19,24 @@ import (
 // A move whose new place is taken fails that repo, or that repo at that destination, loudly
 // and changes nothing; so does a repo whose new place is the old place of a move that failed,
 // since that folder still holds the other repo. A repo that fails in the cache is not fetched
-// and goes to no destination. relocate returns the queue without the repos it failed, and the
-// keys of repos whose cache stayed at its old place.
-func (w worker) relocate(ctx context.Context, st *State, repos []RepoResult, queue []int) ([]int, map[string]bool) {
+// and goes to no destination.
+//
+// The state is written after each move, so a run that dies partway still knows where every
+// moved copy is; otherwise, after a chain of renames, the next run would find both the old
+// and the new place of a repo taken and fail it every time. relocate returns the queue without
+// the repos it failed, the keys of repos whose cache stayed at its old place, and the first
+// error writing the state.
+func (w worker) relocate(ctx context.Context, st *State, repos []RepoResult, queue []int) ([]int, map[string]bool, error) {
 	stuck := map[string]bool{}
 	failed := map[int]bool{}
-	w.relocateCache(ctx, st, repos, queue, stuck, failed)
+	var saveErr error
+	save := func() {
+		if err := file.WriteJSON(w.opts.StatePath, st); err != nil && saveErr == nil {
+			saveErr = fmt.Errorf("save the run state after a move: %w", err)
+			w.opts.Log.Error("save the run state after a move", "err", err)
+		}
+	}
+	w.relocateCache(ctx, st, repos, queue, stuck, failed, save)
 	var kept []int
 	for _, i := range queue {
 		if !failed[i] {
@@ -32,14 +44,14 @@ func (w worker) relocate(ctx context.Context, st *State, repos []RepoResult, que
 		}
 	}
 	for d := range w.opts.Destinations {
-		w.relocateDest(ctx, st, repos, kept, d)
+		w.relocateDest(ctx, st, repos, kept, d, save)
 	}
-	return kept, stuck
+	return kept, stuck, saveErr
 }
 
 // relocateCache moves the cache folders of renamed repos, recording each repo it fails in
-// failed and each whose folder didn't move in stuck.
-func (w worker) relocateCache(ctx context.Context, st *State, repos []RepoResult, queue []int, stuck map[string]bool, failed map[int]bool) {
+// failed and each whose folder didn't move in stuck, and calls save after each move.
+func (w worker) relocateCache(ctx context.Context, st *State, repos []RepoResult, queue []int, stuck map[string]bool, failed map[int]bool, save func()) {
 	type move struct {
 		i        int
 		key      string
@@ -61,6 +73,8 @@ func (w worker) relocateCache(ctx context.Context, st *State, repos []RepoResult
 			return nil // no cache yet, as after a lost cache: the fetch makes a new one
 		case err == nil:
 			repos[m.i].MovedFrom = m.from
+			st.Repos[m.key].Place = placeOf(repos[m.i].Repo)
+			save()
 			w.opts.Log.Info("renamed upstream, moved the cache", "repo", m.to, "from", m.from)
 		}
 		return err
@@ -93,8 +107,9 @@ func (w worker) failRepo(repos []RepoResult, i int, failed map[int]bool, err err
 }
 
 // relocateDest moves the copies at destination d of the queued repos it last kept under
-// another place. A destination that isn't a Renamer keeps the old copy, reported as left.
-func (w worker) relocateDest(ctx context.Context, st *State, repos []RepoResult, queue []int, d int) {
+// another place, and calls save after each move. A destination that isn't a Renamer keeps the
+// old copy, reported as left.
+func (w worker) relocateDest(ctx context.Context, st *State, repos []RepoResult, queue []int, d int, save func()) {
 	dest := w.opts.Destinations[d]
 	type move struct {
 		i        int
@@ -136,6 +151,7 @@ func (w worker) relocateDest(ctx context.Context, st *State, repos []RepoResult,
 		}
 		// The copy is at its new place whatever the run does next.
 		st.Repos[m.key].Destinations[dest.Name()].Place = placeOf(m.to)
+		save()
 		w.opts.Log.Info("renamed upstream, moved the copy", "repo", m.to.Label(),
 			"destination", dest.Name(), "from", m.from.Label(), "left", left)
 		return nil

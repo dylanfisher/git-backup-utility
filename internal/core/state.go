@@ -14,7 +14,7 @@ import (
 
 // State is what gbu keeps between runs, as JSON in the state folder (record 0006): the last
 // run, and per repo where its cache folder and each destination's copy are, its last results,
-// and whether it is gone upstream. Run reads and writes it under the run lock. A file that
+// and whether its sources still list it. Run reads and writes it under the run lock. A file that
 // doesn't decode into this shape is discarded with a warning; that loses the rename mapping,
 // never a backup.
 type State struct {
@@ -23,7 +23,7 @@ type State struct {
 	// LastSuccess is when the last run that didn't fail finished; zero when none has.
 	LastSuccess time.Time `json:"last_success,omitzero"`
 	// Repos maps each repo's key (Repo.Key) to what gbu knows about it. A repo stays here
-	// after it vanishes upstream, flagged by GoneSince.
+	// after its sources stop listing it, flagged by UnlistedSince.
 	Repos map[string]*RepoState `json:"repos"`
 }
 
@@ -77,14 +77,15 @@ type RepoState struct {
 	// Place is the repo's cache folder, relative to the cache root, as the run last used it.
 	// After a rename that couldn't move the cache, it is still the old one.
 	Place
-	// Sources names the sources that last listed the repo. It is flagged gone only when all of
+	// Sources names the sources that last listed the repo. It is flagged unlisted only when all of
 	// them listed completely and none listed it.
 	Sources []string `json:"sources"`
 	// Result is the last fetch into the cache. A run that skipped the repo leaves it as it was.
 	Result Result `json:"result"`
-	// GoneSince is when a complete listing first lacked the repo; zero while it is listed. The
-	// backup is kept either way (record 0004).
-	GoneSince time.Time `json:"gone_since,omitzero"`
+	// UnlistedSince is when a complete listing first lacked the repo; zero while it is listed.
+	// It doesn't say the repo was deleted upstream: a source's filters (owners, globs, forks,
+	// archived, private) drop repos too. The backup is kept either way (record 0004).
+	UnlistedSince time.Time `json:"unlisted_since,omitzero"`
 	// Destinations maps a destination's name to the repo's copy there.
 	Destinations map[string]*DestState `json:"destinations,omitempty"`
 }
@@ -125,7 +126,7 @@ func (r Repo) Key() (string, error) {
 // loadState reads the state file at path. A missing file is an empty state. A file that
 // doesn't decode, or holds a place that makes no valid path, is discarded with a warning on
 // log and read as empty: the state has one shape (AGENTS.md, pre-release), and losing it costs
-// only the rename mapping and the gone flags. Any other read error is returned, since writing
+// only the rename mapping and the unlisted flags. Any other read error is returned, since writing
 // over a file gbu couldn't read could hide why.
 func loadState(path string, log *slog.Logger) (*State, error) {
 	var st State
@@ -175,11 +176,11 @@ func (st *State) check() error {
 }
 
 // record writes the run summary s into the state: each backed-up repo's place, sources and
-// results, the gone flags, and the run itself. queued holds the indexes of s.Repos the run
+// results, the unlisted flags, and the run itself. queued holds the indexes of s.Repos the run
 // tried to back up; the others were refused. stuck holds the keys of repos whose cache couldn't
 // move, which keep their old place.
 //
-// A repo that isn't listed is flagged gone only when every source that last listed it listed
+// A repo that isn't listed is flagged unlisted only when every source that last listed it listed
 // completely this run; a source that failed, even after returning some repos, or that left the
 // config, flags nothing (record 0004). A listed repo clears its flag.
 func (st *State) record(s Summary, queued []int, stuck map[string]bool) {
@@ -208,9 +209,9 @@ func (st *State) record(s Summary, queued []int, stuck map[string]bool) {
 	for key, r := range st.Repos {
 		switch {
 		case listed[key]:
-			r.GoneSince = time.Time{}
-		case r.GoneSince.IsZero() && len(r.Sources) > 0 && allIn(r.Sources, complete):
-			r.GoneSince = s.Started
+			r.UnlistedSince = time.Time{}
+		case r.UnlistedSince.IsZero() && len(r.Sources) > 0 && allIn(r.Sources, complete):
+			r.UnlistedSince = s.Started
 		}
 	}
 	st.LastRun = run
@@ -243,6 +244,9 @@ func (st *State) recordRepo(key string, r RepoResult, stuck bool, at time.Time) 
 			e.Destinations = map[string]*DestState{}
 		}
 		ds := e.Destinations[d.Name]
+		if ds == nil && d.renameFailed {
+			continue // the destination never held this repo, and still doesn't
+		}
 		if ds == nil {
 			ds = &DestState{}
 			e.Destinations[d.Name] = ds
@@ -254,11 +258,11 @@ func (st *State) recordRepo(key string, r RepoResult, stuck bool, at time.Time) 
 	}
 }
 
-// gone returns the labels of the repos flagged gone upstream, by their cache folder, sorted.
-func (st *State) gone() []string {
+// unlisted returns the labels of the repos flagged unlisted, by their cache folder, sorted.
+func (st *State) unlisted() []string {
 	var labels []string
 	for _, r := range st.Repos {
-		if !r.GoneSince.IsZero() {
+		if !r.UnlistedSince.IsZero() {
 			labels = append(labels, r.repo(r.ID).Label())
 		}
 	}

@@ -53,7 +53,7 @@ type RunOptions struct {
 // Concurrency repos at once: each repo is fetched into the cache,
 // its refs are updated in one transaction, and then each destination is updated from the
 // cache, one after another. Last it records the run in the state: each repo's results, and
-// the repos gone upstream, whose backups it keeps.
+// the repos its sources no longer list, whose backups it keeps.
 //
 // A failure in one source, repo or destination is recorded in the summary and the run goes on;
 // Summary.Failed reports it. A canceled ctx stops the run from starting new work, and Run
@@ -101,14 +101,15 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 		return s, nil
 	}
 	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock}}
-	kept, stuck := w.relocate(ctx, st, s.Repos, queue)
+	kept, stuck, moveSaveErr := w.relocate(ctx, st, s.Repos, queue)
 	w.runAll(ctx, s.Repos, kept)
 	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
 	s.Finished = opts.Clock.Now()
+	s.StateErr = moveSaveErr // before record, so the state records the run as failed
 	st.record(s, queue, stuck)
-	s.Gone = st.gone()
+	s.Unlisted = st.unlisted()
 	if err := file.WriteJSON(opts.StatePath, st); err != nil {
-		s.StateErr = fmt.Errorf("save the run state: %w", err)
+		s.StateErr = errors.Join(s.StateErr, fmt.Errorf("save the run state: %w", err))
 		opts.Log.Error("save the run state", "err", err)
 	}
 	return s, nil

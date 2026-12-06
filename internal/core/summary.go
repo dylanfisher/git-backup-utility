@@ -43,10 +43,10 @@ type Summary struct {
 	// an earlier entry, by a different clone URL or a path that differs only in letter case, gets
 	// a failed entry of its own and is not backed up.
 	Repos []RepoResult
-	// Gone names the repos the state flags as gone upstream after this run, by Repo.Label of
-	// their cache folder, sorted. Their backups are kept (record 0004). Empty in a dry run,
-	// which reads no state.
-	Gone []string
+	// Unlisted names the repos the state flags as no longer listed by their sources after this
+	// run, by Repo.Label of their cache folder, sorted. Their backups are kept (record 0004).
+	// Empty in a dry run, which reads no state.
+	Unlisted []string
 	// StateErr is the error saving the run state, which fails the run: the next run would
 	// miss this one's renames and results.
 	StateErr error
@@ -82,7 +82,7 @@ type SourceResult struct {
 	// Listed is how many repos the source returned, duplicates included.
 	Listed int
 	// Err is the listing's error. The run still backs up any repos returned with it, and treats
-	// none of the source's repos as gone (record 0004).
+	// none of the source's repos as unlisted (record 0004).
 	Err error
 }
 
