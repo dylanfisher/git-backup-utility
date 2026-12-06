@@ -165,7 +165,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
       Records: 0003. Verify: through a fake command runner; the secret never appears in
       arguments, logs or errors.
-- [ ] **3d Run hooks** (after 3a). `on_failure` and `on_success` commands in the config, run with
+- [x] **3d Run hooks** `eba6d5f` (after 3a). `on_failure` and `on_success` commands in the config, run with
       the summary in environment variables (enough for `osascript`, an `ntfy` curl, or a ping to
       a dead-man's-switch service such as healthchecks.io, which is what catches a schedule that
       never fires). Records: a new one, numbered by the orchestrator. Verify: each runs only on
@@ -223,7 +223,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       updates refs, then deletes the packs nothing references. Records: amends 0004 and 0005.
       Verify: the destination's object count stays bounded over repeated repacks, and `verify`
       passes after each one.
-- [ ] **5c ∥ Git LFS.** When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
+- [x] **5c ∥ Git LFS.** `8ced574` When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
       into the cache and carry it to destinations. Without `git-lfs`, warn once per repo. Verify:
       skipped (with the reason logged) when `git-lfs` isn't on the test machine.
 - [ ] **5d Archive retention** (after 5b). An optional policy for `refs/gbu/archive/*` (for example,
@@ -235,7 +235,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
 
 ## Phase 6 — First release
 
-- [ ] **6a ∥ Release build.** `scripts/release`: darwin and linux on amd64 and arm64, version from
+- [x] `6717204` **6a ∥ Release build.** `scripts/release`: darwin and linux on amd64 and arm64, version from
       `VERSION` via `-ldflags`, checksums, into `dist/`. A `go install` build has no `-ldflags`,
       so `gbu version` falls back to the module version from `debug.ReadBuildInfo`. The owner
       tags and publishes. Verify: the darwin/amd64 binary runs `gbu version` on mbp2015 (owner
@@ -329,3 +329,13 @@ One line per entry, dated, newest last.
   The git destination's rename moved to `core.Renamer`; 4a's `Target`/`LeftBehind` are gone.
 - 2026-12-05: 3a merged after the orchestrator's read of the diff. Status exits 1 with no recorded
   run, a failed or canceled last run, or a success older than twice the schedule's interval.
+- 2026-12-05: 6a merged after the orchestrator's read of the diff: `scripts/release` builds four
+  stripped binaries and checksums into `dist/`; `gbu version` falls back to the module version,
+  then `devel+<rev>`.
+- 2026-12-05: 5c merged after review (PASS with fixes): the LFS endpoint is pinned on fetch and
+  push so a repo's `.lfsconfig` can't redirect it, download errors fail the fetch, `.gitattributes`
+  reads cap at 1 MiB, and an existing destination object must be a regular file of the right size.
+  Real git-lfs behavior is unchecked here; record 0018 lists the owner checks.
+- 2026-12-05: 3d merged after review (PASS): `on_success`/`on_failure` hooks run after `gbu run`
+  with `GBU_*` variables (NUL bytes dropped), never receive a secret, and never change the exit
+  code. The process-group run moved to lib/command. Record 0019 notes Ctrl-C during a hook.

@@ -49,7 +49,9 @@ No arguments, an unknown command, a bad flag or an extra argument print the usag
   schedule that stopped firing shows, and when no run is recorded: no state file, which also
   says to run `gbu run` or `gbu schedule install`, or one a run would discard. A state file it
   can't read is an error on stderr, exit 1.
-- `version` prints the version set at build time with `-ldflags "-X main.version=…"`.
+- `version` prints the version `scripts/release` sets with `-ldflags "-X main.version=…"`. A
+  `go install` build has none, so it prints the module version from `debug.ReadBuildInfo`, else
+  `devel+<revision>` (with `-dirty` for a modified tree), else `devel`.
 
 **Exit codes.**
 
@@ -162,3 +164,6 @@ switch; a missing one panics on the first run that uses it, which a test of the 
 - 2026-12-05: step 3a. A sixth command, `gbu status`, which reports the run state and exits 1
   for a failed or canceled last run, a last success older than twice the schedule's interval,
   or no recorded run. The exit 1 row of the table covers these.
+- 2026-12-05: step 3d. After a run, `gbu run` starts the `on_success` or `on_failure` hook
+  ([0019](0019-run-hooks.md)). Its output goes to stderr with the log, and it never changes the
+  exit code.

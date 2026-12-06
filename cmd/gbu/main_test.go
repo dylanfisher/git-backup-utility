@@ -20,7 +20,7 @@ func TestRunVersionPrintsVersion(t *testing.T) {
 	if res.code != cli.ExitOK {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", res.code, res.stderr)
 	}
-	if got, want := res.stdout, version+"\n"; got != want {
+	if got, want := res.stdout, buildVersion()+"\n"; got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
 }

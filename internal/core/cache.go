@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -90,6 +91,28 @@ func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, app
 		return repo, a, err
 	}
 	return repo, a, nil
+}
+
+// fetchLFS fetches every LFS object of repo into the cache repo at gitDir, from the clone URL
+// and with the repo's credential, when the repo uses Git LFS (record 0004). It reports noLFS,
+// and fetches nothing, when the repo uses LFS but git-lfs isn't installed.
+func (c *cache) fetchLFS(ctx context.Context, repo Repo, gitDir string) (noLFS bool, err error) {
+	uses, err := c.git.UsesLFS(ctx, gitDir)
+	if err != nil || !uses {
+		return false, err
+	}
+	c, err = c.withAuth(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	err = c.git.LFSFetchAll(ctx, gitDir, repo.CloneURL)
+	switch {
+	case errors.Is(err, git.ErrNoLFS):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("fetch LFS objects: %w", err)
+	}
+	return false, nil
 }
 
 // withAuth returns c when repo names no credential, and otherwise a copy of c whose git sends

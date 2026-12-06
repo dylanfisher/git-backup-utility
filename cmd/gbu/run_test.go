@@ -12,6 +12,7 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/lock"
 )
@@ -156,7 +157,7 @@ func TestRunCanceledFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	code := cli.Main(ctx, cli.Options{
-		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: version,
+		Args: []string{"run"}, Env: h.env, Stdout: &stdout, Stderr: &stderr, Version: buildVersion(), Clock: clock.Real{},
 		Build: func(cfg config.Config, g *git.Runner, creds *core.Credentials, log *slog.Logger) ([]core.Source, []core.Destination) {
 			srcs, dsts := githubCom.build(cfg, g, creds, log)
 			return append([]core.Source{cancelingSource{cancel}}, srcs...), dsts

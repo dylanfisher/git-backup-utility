@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
 )
 
 // defaultWaitDelay is how long a canceled git gets to exit after SIGTERM, and how long Wait
@@ -129,19 +131,9 @@ func (r *Runner) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	// The session also has no controlling terminal, so ssh fails instead of stopping the run
 	// to ask for a passphrase or a host key. SIGTERM, not SIGKILL, so git removes its lock
 	// files.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
-	cmd.WaitDelay = r.waitDelay
-
-	err := cmd.Run()
-	if ctx.Err() != nil && cmd.Process != nil {
-		// A helper that outlived git still has the group ID, which the OS doesn't reuse while
-		// any member lives. ESRCH means none is left; macOS answers EPERM when the only
-		// members left are zombies waiting for init to reap them.
-		kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if kerr != nil && !errors.Is(kerr, syscall.ESRCH) && !errors.Is(kerr, syscall.EPERM) {
-			return nil, fmt.Errorf("git: kill process group %d: %w", cmd.Process.Pid, kerr)
-		}
+	err := command.RunInGroup(ctx, cmd, command.Group{Session: true, Signal: syscall.SIGTERM, WaitDelay: r.waitDelay})
+	if kerr := (*command.KillError)(nil); errors.As(err, &kerr) {
+		return nil, fmt.Errorf("git: %w", err)
 	}
 	if err == nil {
 		return stdout.Bytes(), nil

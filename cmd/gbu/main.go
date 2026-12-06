@@ -28,9 +28,6 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-// version is set at build time with -ldflags "-X main.version=<VERSION>".
-var version = "dev"
-
 func main() {
 	ctx, stop := cli.SignalContext()
 	code := run(ctx, os.Args[1:], config.OSEnv(), githubCom, os.Stdout, os.Stderr)
@@ -49,7 +46,7 @@ type githubHosts struct{ api, git string }
 // process, in a temporary home, with github sources at gh.
 func run(ctx context.Context, args []string, env config.Env, gh githubHosts, stdout, stderr io.Writer) int {
 	return cli.Main(ctx, cli.Options{
-		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Clock: clock.Real{}, Build: gh.build,
+		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: buildVersion(), Clock: clock.Real{}, Build: gh.build,
 		Scheduler: scheduler, Executable: os.Executable,
 		Credentials: credentials, Store: store,
 	})
