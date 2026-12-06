@@ -110,6 +110,23 @@ func TestRemoveClearsTheItem(t *testing.T) {
 	}
 }
 
+func TestEveryMethodChecksTheName(t *testing.T) {
+	t.Parallel()
+	r := &commandtest.Runner{}
+	st := New(r, tool)
+	bad := "-x"
+
+	_, rerr := st.Read(t.Context(), bad)
+	for i, err := range []error{st.Set(t.Context(), bad, core.NewSecret(secret)), rerr, st.Remove(t.Context(), bad)} {
+		if err == nil {
+			t.Errorf("method %d accepted %q", i, bad)
+		}
+	}
+	if len(r.Calls()) != 0 {
+		t.Errorf("ran %q", r.Lines())
+	}
+}
+
 type hangingRunner struct{}
 
 func (hangingRunner) Run(ctx context.Context, _ []byte, _ string, _ ...string) ([]byte, error) {

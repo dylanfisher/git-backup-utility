@@ -15,7 +15,7 @@ import (
 )
 
 // secret is a value that shows up in a message only if gbu leaks it.
-const secret = "ghp_s3cret value\n"
+const secret = "ghp_s3cret value"
 
 func TestSetSendsTheSecretOnStdinOnly(t *testing.T) {
 	t.Parallel()
@@ -101,6 +101,51 @@ func TestSetRefusesANameThatWouldAddToTheLine(t *testing.T) {
 
 	if err == nil || len(r.Calls()) != 0 {
 		t.Errorf("Set = %v with calls %q, want the name refused before security runs", err, r.Lines())
+	}
+}
+
+func TestSetRefusesASecretThatWouldNotComeBackAsIs(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"tok\x00en", "tok\ten", "line\nbreak", "\xff\xfe"} {
+		r := &commandtest.Runner{}
+
+		err := New(r).Set(t.Context(), "gh", core.NewSecret(v))
+
+		if err == nil || !strings.Contains(err.Error(), "as hex") || len(r.Calls()) != 0 {
+			t.Errorf("Set(%q) = %v with calls %q; want it refused before security runs", v, err, r.Lines())
+		}
+		if err != nil && strings.Contains(err.Error(), v) {
+			t.Errorf("Set(%q) error quotes the secret: %v", v, err)
+		}
+	}
+}
+
+func TestSetRefusesALineSecurityWouldSplit(t *testing.T) {
+	t.Parallel()
+	if err := checkLine(strings.Repeat("x", maxLine-1)); err != nil {
+		t.Errorf("checkLine of %d bytes = %v, want nil", maxLine-1, err)
+	}
+	if err := checkLine(strings.Repeat("x", maxLine)); err == nil {
+		t.Errorf("checkLine of %d bytes = nil, want an error", maxLine)
+	}
+}
+
+func TestEveryMethodChecksTheName(t *testing.T) {
+	t.Parallel()
+	r := &commandtest.Runner{}
+	st := New(r)
+	bad := "a b"
+
+	_, rerr := st.Read(t.Context(), bad)
+	errs := []error{st.Set(t.Context(), bad, core.NewSecret(secret)), rerr, st.Remove(t.Context(), bad)}
+
+	for i, err := range errs {
+		if err == nil {
+			t.Errorf("method %d accepted %q", i, bad)
+		}
+	}
+	if len(r.Calls()) != 0 {
+		t.Errorf("ran %q", r.Lines())
 	}
 }
 

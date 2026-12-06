@@ -44,6 +44,9 @@ func (*CredentialStore) Where() string { return "the Secret Service (secret-tool
 // Set stores the secret, replacing an item with the same attributes. secret-tool store reads
 // the secret from stdin when stdin isn't a terminal, so it never appears in the arguments.
 func (s *CredentialStore) Set(ctx context.Context, name string, secret core.Secret) error {
+	if err := core.CheckStoredName(name); err != nil {
+		return err
+	}
 	v := secret.Reveal()
 	_, err := s.tool(ctx, []byte(v), "store", "--label", core.StoreService+" "+name,
 		serviceAttr, core.StoreService, accountAttr, name)
@@ -56,6 +59,9 @@ func (s *CredentialStore) Set(ctx context.Context, name string, secret core.Secr
 // Read returns the item's secret. secret-tool lookup exits 1 with no output when no item
 // matches.
 func (s *CredentialStore) Read(ctx context.Context, name string) (core.Secret, error) {
+	if err := core.CheckStoredName(name); err != nil {
+		return core.Secret{}, err
+	}
 	out, err := s.tool(ctx, nil, "lookup", serviceAttr, core.StoreService, accountAttr, name)
 	if err != nil {
 		var exit *command.ExitError
@@ -70,6 +76,7 @@ func (s *CredentialStore) Read(ctx context.Context, name string) (core.Secret, e
 // Remove deletes the item. secret-tool clear succeeds whether or not an item matched, so a
 // lookup first tells a missing item apart.
 func (s *CredentialStore) Remove(ctx context.Context, name string) error {
+	// Read checks the name.
 	if _, err := s.Read(ctx, name); err != nil {
 		return err
 	}

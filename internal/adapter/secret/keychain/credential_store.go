@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
@@ -28,6 +30,10 @@ const (
 	// 4095 bytes and runs the rest of a longer line as a command of its own, whose error
 	// would quote part of the secret. Hex doubles the length; the rest of the line is short.
 	maxSecret = 1024
+	// maxLine is the longest line Set sends, newline included, below security's 4095 with
+	// room to spare. The name and secret caps keep a line far shorter; this check holds if
+	// either cap changes.
+	maxLine = 4000
 	// defaultTimeout bounds each call to security, as the command source's timeout bounds a
 	// command (record 0003): a keychain asking for approval no one gives at 3 a.m. fails the
 	// run instead of holding it.
@@ -64,16 +70,36 @@ func (s *CredentialStore) Set(ctx context.Context, name string, secret core.Secr
 	if len(v) > maxSecret {
 		return fmt.Errorf("the secret is %d bytes; the keychain store takes at most %d", len(v), maxSecret)
 	}
+	// security -w prints a password holding such bytes as hex, so it wouldn't read back as
+	// stored.
+	if !utf8.ValidString(v) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+		return errors.New("the secret holds a control character or isn't valid UTF-8; security would print it back as hex, so the keychain store refuses it")
+	}
 	hexed := hex.EncodeToString([]byte(v))
 	line := fmt.Sprintf("add-generic-password -U -s %s -a %s -X %s\n", core.StoreService, name, hexed)
+	if err := checkLine(line); err != nil {
+		return err
+	}
 	if _, err := s.security(ctx, []byte(line), "-i"); err != nil {
 		return scrub(err, v, hexed)
 	}
 	return nil
 }
 
+// checkLine refuses a line too long for security to read whole: it would run the rest as a
+// command of its own and quote it in its error.
+func checkLine(line string) error {
+	if len(line) >= maxLine {
+		return fmt.Errorf("the command for security is %d bytes; it must be under %d", len(line), maxLine)
+	}
+	return nil
+}
+
 // Read returns the item's password, which security -w prints with a line break after it.
 func (s *CredentialStore) Read(ctx context.Context, name string) (core.Secret, error) {
+	if err := core.CheckStoredName(name); err != nil {
+		return core.Secret{}, err
+	}
 	out, err := s.security(ctx, nil, "find-generic-password", "-s", core.StoreService, "-a", name, "-w")
 	if err != nil {
 		return core.Secret{}, notStored(err)
@@ -83,6 +109,9 @@ func (s *CredentialStore) Read(ctx context.Context, name string) (core.Secret, e
 
 // Remove deletes the item.
 func (s *CredentialStore) Remove(ctx context.Context, name string) error {
+	if err := core.CheckStoredName(name); err != nil {
+		return err
+	}
 	_, err := s.security(ctx, nil, "delete-generic-password", "-s", core.StoreService, "-a", name)
 	return notStored(err)
 }
