@@ -22,8 +22,9 @@ import (
 )
 
 var (
-	_ core.Destination = (*Destination)(nil)
-	_ core.Renamer     = (*Destination)(nil)
+	_ core.Destination   = (*Destination)(nil)
+	_ core.Renamer       = (*Destination)(nil)
+	_ core.ArchivePruner = (*Destination)(nil)
 )
 
 // The objects of a repo, relative to its prefix, that are written last, in this order: refs
@@ -230,6 +231,48 @@ func (d *Destination) plan(ctx context.Context, cachePath string, old map[string
 		refs[a.Archive] = a.Object
 	}
 	return refs, nil
+}
+
+// RemoveArchives drops archives from the packed-refs object of repo's copy for the archive
+// retention (record 0004), in one write. It deletes no object: what only those refs reached
+// stays in the bucket. An archive ref packed-refs doesn't hold at the object the run listed
+// fails the removal before anything is written.
+func (d *Destination) RemoveArchives(ctx context.Context, repo core.Repo, _ string, archives []core.ArchivedRef) error {
+	prefix, err := d.repoPrefix(repo)
+	if err != nil {
+		return fmt.Errorf("s3 destination %s: %w", d.opts.Name, err)
+	}
+	if err := d.removeArchives(ctx, prefix, archives); err != nil {
+		return fmt.Errorf("s3 destination %s: s3://%s/%s: %w", d.opts.Name, d.opts.Bucket, prefix, err)
+	}
+	return nil
+}
+
+func (d *Destination) removeArchives(ctx context.Context, prefix string, archives []core.ArchivedRef) error {
+	c, err := d.client(ctx)
+	if err != nil {
+		return err
+	}
+	have, err := d.list(ctx, c, prefix)
+	if err != nil {
+		return err
+	}
+	refs, _, err := d.readRefs(ctx, c, prefix, have)
+	if err != nil {
+		return err
+	}
+	for _, a := range archives {
+		switch oid, ok := refs[a.Archive]; {
+		case !strings.HasPrefix(a.Archive, core.RefsArchive):
+			return fmt.Errorf("%s is not an archive ref", a.Archive)
+		case !ok:
+			return fmt.Errorf("%s doesn't hold archive ref %s", packedRefs, a.Archive)
+		case oid != a.Object:
+			return fmt.Errorf("archive ref %s is %s, not %s", a.Archive, oid, a.Object)
+		}
+		delete(refs, a.Archive)
+	}
+	return d.putBytes(ctx, c, prefix+packedRefs, []byte(packRefs(refs)))
 }
 
 // repoPrefix returns the key prefix of repo's objects: <prefix>/<host>/<owner>/<name>.git/.

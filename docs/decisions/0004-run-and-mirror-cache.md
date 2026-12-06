@@ -123,8 +123,54 @@ would otherwise be lost.
 - Only a branch's fast-forward (`merge-base --is-ancestor`) counts as keeping the old commit. A
   moved tag is always archived: its old target may be a tag object, a tree or a blob, which no
   ancestry check covers. A branch whose ancestry can't be checked counts as rewritten. An extra
-  archive ref costs nothing; a missing one is the loss gbu exists to prevent. Archived refs are kept forever until a retention policy exists (plan
-phase 5). Destinations receive every ref except staging.
+  archive ref costs nothing; a missing one is the loss gbu exists to prevent. Archived refs are
+  kept forever unless the config sets a retention (below). Destinations receive every ref
+  except staging.
+
+**Archive retention.** By default archive refs are kept forever. The config's `archive_days`
+([0006](0006-config-and-state.md)) turns on a retention: each run removes the archive refs
+dated more than that many days before the run started, from the cache and from every
+destination. It deletes backup history, so its rules lean toward keeping:
+- The cutoff is the run's start, from the run's clock, less `archive_days` × 24 hours. A ref
+  is removed only when its date is strictly before the cutoff; one dated at the cutoff or
+  later stays.
+- The date is the one in the ref's name, in UTC, never a commit or file date. Only a name
+  exactly as gbu writes it is removed: `refs/gbu/archive/<YYYYMMDDTHHMMSSZ>[-NNN]/<ref>`, with
+  a timestamp that reads back the same, a same-second suffix of three or more digits, and a
+  branch or tag (`refs/heads/…`, `refs/tags/…`) as `<ref>`. Any other name under
+  `refs/gbu/archive/` stays, with a warning in the log naming how many and the first. Nothing
+  outside `refs/gbu/archive/` is ever removed, so branches, tags and `refs/pull/*` are safe.
+- Every archive ref older than the cutoff goes, even the only one left of a deleted branch.
+  Keeping the newest archive ref of each original ref was rejected (below).
+- The cache goes first, right after its fetch and the LFS fetch, in one ref transaction that
+  names each ref's object, so all go or none does. Each destination follows, after its
+  update and before its repack ([0005](0005-destination-kinds.md) says how each kind
+  removes them, through `core.ArchivePruner`). Each place removes what its own refs hold, so
+  a destination's archive refs that the cache never had, as after a lost cache, or that the
+  destination made itself, expire by the same rule.
+- A removal from the cache that fails fails the repo; its destinations are still updated but
+  remove nothing in that run, so no destination lacks an archive ref the cache still holds
+  (verify would report it, [0021](0021-verify.md)), and the next run tries again. A removal
+  at a destination that fails fails that destination only.
+- A repo the run doesn't back up (a failed fetch, an absent optional repo, a repo its sources
+  no longer list) has nothing removed anywhere: its archive refs wait for a run that backs
+  it up.
+- With no retention set, no code path removes an archive ref: a destination keeps every
+  archive ref the cache lacks, as before.
+- The run summary says how many archive refs each place lost, the log has a line per place
+  that lost any, and the summary's last line totals them.
+- `--dry-run` with a retention set reads the archive refs of the cache, when it holds the
+  repo, and of each destination's copy, and lists per repo and per place every archive ref
+  the run would remove. It removes nothing and writes nothing, but it does read each
+  destination (`git ls-remote` for `git`, `packed-refs` for `s3`), the one exception to the
+  dry run touching no remote beyond the listing. A copy or target that doesn't exist yet has
+  nothing to remove; any other error reading it fails that destination in the dry run.
+- Space is not reclaimed. The objects only removed archive refs reached stay: the cache's and
+  `local`'s repack keeps unreachable objects, and `s3` deletes only packs whose every object
+  the cache holds, which it still does ([0017](0017-s3-object-layout.md)). A `git` target's
+  host may collect them in its own gc. Reclaiming the space needs a repack that drops
+  unreachable objects in the cache and at `local`, and a rule for `s3`'s old packs, which is
+  left for a later step.
 
 **Archiving at a destination.** A destination never drops a commit one of its own refs pointed
 at. Archive refs exist only where they were made, so a cache that was lost and rebuilt while
@@ -165,7 +211,8 @@ default), then brings each destination up to date from the cache.
   then holds nothing a destination lacks from the last run that reached it, and a cache that
   was lost and recreated is never pushed over a full destination.
 - `--dry-run` lists the sources and reports what would be fetched and updated. It takes no lock,
-  reads no remote beyond the listing, and writes nothing.
+  reads no remote beyond the listing, and writes nothing. With an archive retention set it
+  also reads each destination's refs to list what it would remove (Archive retention, above).
 - A source may mark a repo optional: one the host lists before it exists, such as a GitHub
   wiki nobody has written a page in, which GitHub reports as `has_wiki` and which fails to
   clone. The run reads an optional repo's remote before it makes a cache repo for it. When git
@@ -234,6 +281,18 @@ default), then brings each destination up to date from the cache.
   old commits with no ref, and a later repack deletes them.
 - **A lock file whose existence is the lock** — rejected: a crashed run leaves it behind, and
   every scheduled run after that exits without backing anything up.
+- **Retention that keeps the newest archive ref of each original ref** — rejected: each place
+  holds a different set of archive refs (a destination keeps ones a lost cache never had, and
+  makes its own), so "the newest" differs between them. The cache would keep a ref a
+  destination drops, which verify reports as missing and the next update copies back. It
+  would also keep one archive per branch ever rewritten forever, which a retention is meant
+  to cap. A plain age rule gives every place the same answer for the same ref.
+- **A retention per destination** — rejected for now: one shorter than the cache's would see
+  the cache copy the removed refs back on the next update; a longer one is a key that can be
+  added later without breaking a config. One top-level key covers both.
+- **Dating an archive ref by its commit or a file's time** — rejected: a commit's date is
+  when it was written, not when it was archived, and ref files move with a repack or a copy.
+  The name is the one date every kind of copy carries.
 
 ## Consequences
 
@@ -290,3 +349,8 @@ stores each ref as a file.
 - 2026-12-05: step 5b. The cache turns off `maintenance.auto` as well as `gc.auto`, since newer
   gits repack after a fetch anyway, and the run repacks each cache repo and each `local` copy
   with `git repack --geometric=2 -d` every `repack_days` days, keeping every object.
+- 2026-12-05: step 5d. Archive retention: with `archive_days` set, a run removes the archive
+  refs dated before its start less that many days, from the cache and then each destination,
+  only names gbu writes, every expired one even the last of a branch; a failed removal in the
+  cache holds back the destinations' removals; `--dry-run` reads each destination to list
+  what would go; space is not reclaimed. The default stays keep-forever.

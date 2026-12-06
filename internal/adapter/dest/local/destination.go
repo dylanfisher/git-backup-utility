@@ -18,9 +18,10 @@ import (
 )
 
 var (
-	_ core.Destination = (*Destination)(nil)
-	_ core.Renamer     = (*Destination)(nil)
-	_ core.Verifier    = (*Destination)(nil)
+	_ core.Destination   = (*Destination)(nil)
+	_ core.Renamer       = (*Destination)(nil)
+	_ core.Verifier      = (*Destination)(nil)
+	_ core.ArchivePruner = (*Destination)(nil)
 )
 
 // archiveRefspec copies archive refs without "+" and is fetched without prune: an archive ref
@@ -157,6 +158,20 @@ func (d *Destination) Repack(ctx context.Context, repo core.Repo) error {
 	}
 	if err := d.git.Repack(ctx, dir); err != nil {
 		return fmt.Errorf("local destination %s: %s: %w", d.name, rel, err)
+	}
+	return nil
+}
+
+// RemoveArchives deletes archives from repo's copy for the archive retention (record 0004),
+// in one ref transaction, each only while it still points at the object the run listed. A
+// repo with no copy is an error wrapping fs.ErrNotExist.
+func (d *Destination) RemoveArchives(ctx context.Context, repo core.Repo, _ string, archives []core.ArchivedRef) error {
+	dir, err := d.copyOf(repo)
+	if err != nil {
+		return err
+	}
+	if err := core.DeleteArchives(ctx, d.git, dir, archives); err != nil {
+		return fmt.Errorf("local destination %s: %s: %w", d.name, dir, err)
 	}
 	return nil
 }

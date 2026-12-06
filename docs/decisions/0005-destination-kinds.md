@@ -36,8 +36,8 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   - An update runs two fetches. The first adds the cache's new `refs/gbu/archive/*` refs,
     without `+` and without `--prune`. Archive refs are only ever added at a destination, so
     when the cache is lost and rebuilt (a new machine, a deleted data folder) and starts with
-    none, the first run doesn't delete the history the destination holds; only a retention
-    policy (plan step 5d) will delete them, explicitly. An existing archive ref never changes:
+    none, the first run doesn't delete the history the destination holds; only the archive
+    retention deletes them, explicitly (Which refs, below). An existing archive ref never changes:
     gbu compares the two lists first, because git moves a ref forward to a descendant commit
     even without `+`, and when the cache holds a different commit under a name the
     destination has, the update fails for that repo and changes nothing.
@@ -132,8 +132,21 @@ those namespaces in explicit refspecs. `refs/pull/*`, when the config fetches it
 and `s3`; hosts such as GitHub and Gitea refuse pushes to it, so the `git` kind leaves it out.
 `local` and `s3` also get the cache's `HEAD`. Archive refs are only ever added at a destination:
 one the cache no longer has stays, and one the cache holds at a different commit fails that
-repo's update rather than being overwritten. Deleting them is the job of a retention policy
-(plan step 5d).
+repo's update rather than being overwritten. Only the archive retention deletes them
+([0004](0004-run-and-mirror-cache.md)), never an update, and only when the config sets
+`archive_days`. Each kind is a `core.ArchivePruner`: the run reads the copy's refs with the
+restore listing (`Refs`, [0020](0020-restore.md)), picks the expired archive refs, and has
+the kind remove exactly those, after its update:
+- `local` deletes them in one ref transaction that names each one's object, so all go or
+  none does.
+- `git` pushes their deletions (`:<ref>`) from the cache repo, in the batches of 500 its
+  archive pushes use, each one atomic; a run stopped between batches leaves the rest to the
+  next run. The pushes check no lease, since an archive ref never changes. A target that
+  refuses deletions (`receive.denyDeletes`) fails that destination every run until the
+  retention is turned off or the host allows it.
+- `s3` writes `packed-refs` once more without them, after checking that it holds each one at
+  the object the run listed ([0017](0017-s3-object-layout.md)).
+No kind deletes an object for it. A dry run reads the refs and removes nothing.
 
 **Renames.** When a repo is renamed upstream, each destination ends with one copy under the new
 name. `local` moves the folder. `s3` copies the objects to the new prefix server-side, refs last,
@@ -220,3 +233,5 @@ replaces pack files, which the next `s3` update uploads and then deletes the old
   them on the cache's interval (`core.Repacker`).
 - 2026-12-05: step 5b. `s3` deletes the packs a repack of the cache replaced, after the refs
   ([0017](0017-s3-object-layout.md)).
+- 2026-12-05: step 5d. How each kind removes the archive refs the retention expires
+  (`core.ArchivePruner`); an update still never removes one.

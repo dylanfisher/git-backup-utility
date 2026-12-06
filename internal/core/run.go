@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,6 +46,10 @@ type RunOptions struct {
 	// RepackInterval is how often each cache repo, and each copy at a destination that is a
 	// Repacker, is repacked (record 0004). It must be positive.
 	RepackInterval time.Duration
+	// ArchiveRetention is how long archive refs are kept (record 0004). A run removes, from
+	// the cache and from each destination that is an ArchivePruner, the archive refs dated
+	// more than this before the run started. Optional: zero keeps every archive ref forever.
+	ArchiveRetention time.Duration
 	// Clock dates the archive refs and the summary.
 	Clock clock.Clock
 	// Log receives a line per repo and per failure. A repo is named by its folder,
@@ -51,7 +57,8 @@ type RunOptions struct {
 	Log *slog.Logger
 	// DryRun lists the sources and reports what the run would fetch and update, as
 	// StatusPlanned, without taking the lock, touching the network beyond the listing, or
-	// writing anything. Optional.
+	// writing anything. With ArchiveRetention set, it also reads the refs of the cache and of
+	// each destination to report the archive refs the run would remove. Optional.
 	DryRun bool
 }
 
@@ -95,6 +102,10 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 	}
 
 	s := Summary{Started: opts.Clock.Now(), DryRun: opts.DryRun}
+	if opts.ArchiveRetention > 0 {
+		s.ArchiveCutoff = s.Started.Add(-opts.ArchiveRetention)
+	}
+	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock, creds: opts.Credentials}, cutoff: s.ArchiveCutoff}
 	var queue []int
 	s.Sources, s.Repos, queue = opts.list(ctx)
 	if opts.DryRun {
@@ -104,13 +115,15 @@ func Run(ctx context.Context, opts RunOptions) (Summary, error) {
 				s.Repos[i].Destinations[d].Status = StatusPlanned
 			}
 		}
+		if !s.ArchiveCutoff.IsZero() {
+			w.runAll(ctx, s.Repos, queue, w.planPrune)
+		}
 		s.Finished = opts.Clock.Now()
 		return s, nil
 	}
-	w := worker{opts: opts, cache: &cache{git: opts.Git, clock: opts.Clock, creds: opts.Credentials}}
 	kept, stuck, moveSaveErr := w.relocate(ctx, st, s.Repos, queue)
 	st.markRepacks(s.Repos, kept, s.Started, opts.RepackInterval)
-	w.runAll(ctx, s.Repos, kept)
+	w.runAll(ctx, s.Repos, kept, w.backup)
 	s.Canceled = ctx.Err() != nil && unfinished(s, ctx.Err())
 	s.Finished = opts.Clock.Now()
 	s.StateErr = moveSaveErr // before record, so the state records the run as failed
@@ -135,6 +148,8 @@ func (o RunOptions) check() error {
 		return fmt.Errorf("run: concurrency must be at least 1, got %d", o.Concurrency)
 	case o.RepackInterval <= 0:
 		return fmt.Errorf("run: repack interval must be positive, got %v", o.RepackInterval)
+	case o.ArchiveRetention < 0:
+		return fmt.Errorf("run: archive retention must not be negative, got %v", o.ArchiveRetention)
 	}
 	return nil
 }
@@ -221,17 +236,20 @@ func unfinished(s Summary, cause error) bool {
 type worker struct {
 	opts  RunOptions
 	cache *cache
+	// cutoff is the date before which archive refs are removed; zero keeps them all.
+	cutoff time.Time
 }
 
-// runAll backs up the repos at the queued indexes, up to Concurrency at once, and returns once
-// every one it started has finished. After ctx is canceled no new repo starts.
-func (w worker) runAll(ctx context.Context, repos []RepoResult, queue []int) {
+// runAll calls do, backup or planPrune, on the repos at the queued indexes, up to Concurrency
+// at once, and returns once every one it started has finished. After ctx is canceled no new
+// repo starts.
+func (w worker) runAll(ctx context.Context, repos []RepoResult, queue []int, do func(context.Context, *RepoResult)) {
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for range min(w.opts.Concurrency, len(queue)) {
 		wg.Go(func() {
 			for i := range jobs {
-				w.backup(ctx, &repos[i])
+				do(ctx, &repos[i])
 			}
 		})
 	}
@@ -255,9 +273,7 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	if ctx.Err() != nil {
 		return
 	}
-	// Named by its folder, as the summary names it, rather than by the long cache path.
-	rel := strings.TrimPrefix(res.CachePath, filepath.Clean(w.opts.CacheRoot)+string(filepath.Separator))
-	log := w.opts.Log.With("repo", rel)
+	log := w.repoLog(res)
 	repo, a, err := w.cache.update(ctx, res.Repo, res.CachePath)
 	// A failure after a ref transaction took effect still reports what it changed and archived.
 	res.Repo, res.Archived, res.Changed = repo, a.archived, a.changed
@@ -282,6 +298,18 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 		log.Error("fetch LFS objects", "err", logLine(err))
 	case noLFS:
 		log.Warn("the repo uses Git LFS but git-lfs isn't installed, so its LFS objects aren't backed up")
+	}
+	// A failed removal from the cache removes nothing from the destinations either, so none
+	// lacks an archive ref the cache still holds, which verify would report.
+	pruned := w.cutoff.IsZero()
+	if !pruned {
+		removed, err := w.pruneCache(ctx, log, res.CachePath, false)
+		res.ArchivesRemoved = removed
+		if err != nil {
+			res.Status, res.Err = StatusFailed, errors.Join(res.Err, err)
+			log.Error("remove expired archive refs", "err", logLine(err))
+		}
+		pruned = err == nil
 	}
 	// Before the destinations, so they take the new pack in this run, and s3 can delete the
 	// packs it replaced. A failed repack leaves the old packs whole, so the destinations are
@@ -308,6 +336,15 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 			log.Error("update destination", "destination", d.Name(), "err", logLine(err))
 			continue
 		}
+		if pruned && !w.cutoff.IsZero() {
+			removed, err := w.pruneDest(ctx, log, d, repo, res.CachePath, false)
+			dr.ArchivesRemoved = removed
+			if err != nil {
+				dr.Status, dr.Err = StatusFailed, err
+				log.Error("remove expired archive refs", "destination", d.Name(), "err", logLine(err))
+				continue
+			}
+		}
 		if rp, ok := d.(Repacker); ok && dr.repack {
 			if err := rp.Repack(ctx, repo); err != nil {
 				dr.Status, dr.Err = StatusFailed, fmt.Errorf("repack: %w", err)
@@ -318,6 +355,40 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 		}
 		dr.Status = StatusOK
 	}
+}
+
+// planPrune fills in, for a dry run, the archive refs the run would remove from the cache and
+// from each destination, and writes nothing. A repo the cache doesn't hold yet has none there.
+func (w worker) planPrune(ctx context.Context, res *RepoResult) {
+	if ctx.Err() != nil {
+		return
+	}
+	log := w.repoLog(res)
+	switch _, err := os.Stat(res.CachePath); {
+	case err == nil:
+		res.ArchivesRemoved, err = w.pruneCache(ctx, log, res.CachePath, true)
+		if err != nil {
+			res.Status, res.Err = StatusFailed, err
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		res.Status, res.Err = StatusFailed, err
+	}
+	for i, d := range w.opts.Destinations {
+		dr := &res.Destinations[i]
+		removed, err := w.pruneDest(ctx, log, d, res.Repo, res.CachePath, true)
+		dr.ArchivesRemoved = removed
+		if err != nil {
+			dr.Status, dr.Err = StatusFailed, err
+			log.Error("list archive refs at destination", "destination", d.Name(), "err", logLine(err))
+		}
+	}
+}
+
+// repoLog returns the run's logger with the repo named by its folder, as the summary names
+// it, rather than by the long cache path.
+func (w worker) repoLog(res *RepoResult) *slog.Logger {
+	rel := strings.TrimPrefix(res.CachePath, filepath.Clean(w.opts.CacheRoot)+string(filepath.Separator))
+	return w.opts.Log.With("repo", rel)
 }
 
 // logLine returns err's message as one line for the log, without git's multi-line stderr; the
