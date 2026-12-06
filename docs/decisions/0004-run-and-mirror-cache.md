@@ -1,7 +1,8 @@
 # 0004. A run fetches into a local mirror cache that never loses a ref, then copies to destinations
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0018](0018-git-lfs.md) (LFS objects, and a repo that
+  failed only its LFS fetch still goes to destinations)
 
 ## Context
 
@@ -127,6 +128,10 @@ default), then brings each destination up to date from the cache.
   whose path differs only in letter case (one folder on a case-insensitive disk, the macOS
   default), is a conflict: the first listing is backed up, the later one fails with an error
   naming both URLs without their userinfo, and the run exits non-zero.
+- A repo that uses Git LFS has its LFS objects fetched into the cache after the ref
+  transaction ([0018](0018-git-lfs.md)). A failed LFS fetch fails the repo, but its
+  destinations are still updated: the refs are complete, and a lost object upstream would
+  otherwise hold the repo back for good.
 - A repo whose fetch or ref transaction failed isn't sent to destinations in that run. The cache
   then holds nothing a destination lacks from the last run that reached it, and a cache that
   was lost and recreated is never pushed over a full destination.
@@ -218,3 +223,5 @@ stores each ref as a file.
   is skipped as absent when its remote has no repository there, instead of failing the run.
 - 2026-12-05: step 4a. A `git` destination archives at the target what its pruning push would
   drop, deciding from a listing of the target's refs.
+- 2026-12-05: step 5c. A repo that uses Git LFS has its LFS objects fetched into the cache;
+  a failed LFS fetch fails the repo but still updates its destinations ([0018](0018-git-lfs.md)).

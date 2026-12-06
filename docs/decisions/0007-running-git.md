@@ -1,7 +1,7 @@
 # 0007. gbu runs the system git, and a token never appears in arguments, URLs or files
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0018](0018-git-lfs.md) (git-lfs runs through the runner)
 
 ## Context
 
@@ -86,6 +86,11 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   A `git` destination names its own credential for an https target
   ([0005](0005-destination-kinds.md)), and goes through the same step,
   `core.Credentials.Git`, for its ref listing and pushes.
+- git-lfs runs as `git lfs`, through the same runner, so it gets the same environment,
+  deadline and process group, and the scoped credential: git-lfs asks git for credentials,
+  and git passes the `-c` helper settings and the two variables on to it
+  ([0018](0018-git-lfs.md)). Settings for one LFS call go in `GIT_CONFIG_COUNT` variables,
+  which git passes on the same way.
 - The one command gbu runs on another host, the `git` destination's `git init --bare`
   ([0005](0005-destination-kinds.md)), runs through git too: `ls-remote --upload-pack=<cmd>`,
   which git starts over ssh, or locally for `file://`, with the repo path appended in git's
@@ -151,3 +156,5 @@ user's own credential helper isn't consulted.
 - 2026-12-05: step 4a. The `git` destination's `git init --bare` on the target runs as
   `ls-remote`'s upload-pack command, a fixed script that takes the path from git's quoting.
 - 2026-12-05: step 4a review. A `git` destination refuses `http://` targets.
+- 2026-12-05: step 5c. git-lfs runs through the runner, with the scoped credential
+  ([0018](0018-git-lfs.md)).

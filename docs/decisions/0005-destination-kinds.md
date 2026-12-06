@@ -1,7 +1,7 @@
 # 0005. Three destination kinds: local, git and S3
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0018](0018-git-lfs.md) (each kind carries LFS objects)
 
 ## Context
 
@@ -130,6 +130,10 @@ leaves the old target alone, because gbu can't rename or delete a repo on anothe
 summary names it. The `git` destination's `Target` gives the URL to keep in the run state, and
 `LeftBehind` the summary's note when that URL changed.
 
+**LFS objects.** After the refs, `local` copies the cache's `lfs/objects` files the copy lacks,
+and `git` runs `git lfs push --all` to the target; `s3` is to upload them as it uploads packs
+([0018](0018-git-lfs.md)).
+
 A destination failing affects only that destination; the others still run.
 
 ## Alternatives considered
@@ -175,3 +179,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
   batches; a nested group's owner is refused for the `git` kind.
 - 2026-12-05: step 2c. An `https` `git` target takes `credential` and `username`, sent
   through 0007's helper for its ref listing and pushes.
+- 2026-12-05: step 5c. `local` and `git` carry the cache's LFS objects, after the refs
+  ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.
