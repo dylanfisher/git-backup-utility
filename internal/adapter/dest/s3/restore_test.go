@@ -122,7 +122,7 @@ func TestRestoreRefusesAnUnexpectedKey(t *testing.T) {
 	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
 		t.Fatal(err)
 	}
-	fake.setObject(repoPrefix+"objects/../../escape", []byte("x"))
+	fake.setObject(repoPrefix+"objects/../../../escape", []byte("x"))
 	to, _, err := f.restore(t, d)
 	if err == nil || !strings.Contains(err.Error(), "unexpected object") {
 		t.Fatalf("err = %v, want an unexpected object", err)
