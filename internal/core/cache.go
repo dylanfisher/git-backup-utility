@@ -3,9 +3,7 @@ package core
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -101,26 +99,9 @@ func (c *cache) withAuth(ctx context.Context, repo Repo) (*cache, error) {
 	if repo.Auth == (Auth{}) {
 		return c, nil
 	}
-	name := repo.Auth.Credential
-	if c.creds == nil {
-		return nil, fmt.Errorf("credential %q: the run has no credentials", name)
-	}
-	u, err := url.Parse(repo.CloneURL)
-	// Plain http would send the secret unencrypted; only to this machine, as test servers
-	// serve, does it cross no network.
-	if err != nil || u.Host == "" || u.Scheme != "https" && (u.Scheme != "http" || !git.IsLoopback(u.Hostname())) {
-		return nil, fmt.Errorf("credential %q: clone URL %s isn't https, or http to this machine, so the credential isn't sent to it",
-			name, git.WithoutUserinfo(repo.CloneURL))
-	}
-	secret, err := c.creds.Resolve(ctx, name)
+	g, err := c.creds.Git(ctx, c.git, repo.Auth, repo.CloneURL)
 	if err != nil {
 		return nil, err
-	}
-	g, err := c.git.WithCredential(git.Credential{
-		URL: u.Scheme + "://" + u.Host, Username: repo.Auth.Username, Password: secret.Reveal(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("credential %q: %w", name, err)
 	}
 	authed := *c
 	authed.git = g
