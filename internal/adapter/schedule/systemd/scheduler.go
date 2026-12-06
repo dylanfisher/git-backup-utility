@@ -24,6 +24,9 @@ const (
 
 const systemctl = "systemctl"
 
+// recordPrefix starts the service's first line, a comment holding the job record.
+const recordPrefix = "# gbu-job: "
+
 var _ core.Scheduler = (*Scheduler)(nil)
 
 // Scheduler is core.Scheduler for systemd user units.
@@ -94,23 +97,27 @@ func (s *Scheduler) removeService(ctx context.Context) (bool, error) {
 	return true, s.systemctl(ctx, "daemon-reload")
 }
 
-// Status reads both units and asks systemd whether the timer is active.
-func (s *Scheduler) Status(ctx context.Context, job core.Job) (core.ScheduleStatus, error) {
-	st := core.ScheduleStatus{
-		Where:     s.path(timer),
-		Log:       "journalctl --user -u " + service,
-		Installed: true,
-		Current:   true,
-	}
-	for unit, want := range units(job) {
-		got, err := os.ReadFile(s.path(unit))
+// Status reads the job record from the service, checks both units against it, and asks systemd
+// whether the timer is active. Both units must exist for the entry to count as installed.
+func (s *Scheduler) Status(ctx context.Context) (core.ScheduleStatus, error) {
+	st := core.ScheduleStatus{Where: s.path(timer), Log: "journalctl --user -u " + service, Installed: true}
+	got := map[string][]byte{}
+	for _, unit := range []string{service, timer} {
+		b, err := os.ReadFile(s.path(unit))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			st.Installed, st.Current = false, false
+			st.Installed = false
 		case err != nil:
 			return st, err
-		case !bytes.Equal(got, want):
-			st.Current = false
+		}
+		got[unit] = b
+	}
+	if st.Installed {
+		first, _, _ := strings.Cut(string(got[service]), "\n")
+		job, err := core.ParseJobRecord(strings.TrimPrefix(first, recordPrefix))
+		want := units(job)
+		if err == nil && bytes.Equal(got[service], want[service]) && bytes.Equal(got[timer], want[timer]) {
+			st.Intact, st.Job = true, job
 		}
 	}
 	// is-active exits non-zero for a unit that is inactive, failed or unknown alike.
@@ -130,6 +137,7 @@ func (s *Scheduler) systemctl(ctx context.Context, args ...string) error {
 // units returns the service and timer for job, by file name.
 func units(job core.Job) map[string][]byte {
 	var svc strings.Builder
+	svc.WriteString(recordPrefix + core.JobRecord(job) + "\n")
 	svc.WriteString("[Unit]\nDescription=gbu: back up git repos\n\n[Service]\nType=oneshot\n")
 	for _, kv := range job.Env {
 		fmt.Fprintf(&svc, "Environment=%s\n", quote(kv, false))

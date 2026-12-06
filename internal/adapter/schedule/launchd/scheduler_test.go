@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -174,6 +175,8 @@ func TestRemoveWithNothingInstalled(t *testing.T) {
 	}
 }
 
+// Status reads the installed job back from the plist's record. A plist edited by hand isn't
+// intact, since what runs is no longer what gbu wrote.
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -181,33 +184,50 @@ func TestStatus(t *testing.T) {
 	s := New(home, uid, r)
 	ctx := t.Context()
 
-	before, err := s.Status(ctx, job(core.Daily))
+	before, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Install(ctx, job(core.Daily)); err != nil {
 		t.Fatal(err)
 	}
-	same, err := s.Status(ctx, job(core.Daily))
+	installed, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := s.Status(ctx, job(core.Weekly))
+	replaceIn(t, plistPath(home), "<integer>3</integer>", "<integer>4</integer>")
+	edited, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	where, log := plistPath(home), job(core.Daily).LogFile
+	where := plistPath(home)
+	want := job(core.Daily)
 	for _, tc := range []struct {
 		name      string
 		got, want core.ScheduleStatus
 	}{
-		{"before install", before, core.ScheduleStatus{Active: true, Where: where, Log: log}},
-		{"same job", same, core.ScheduleStatus{Installed: true, Current: true, Active: true, Where: where, Log: log}},
-		{"changed job", changed, core.ScheduleStatus{Installed: true, Active: true, Where: where, Log: log}},
+		{"before install", before, core.ScheduleStatus{Active: true, Where: where}},
+		{"installed", installed, core.ScheduleStatus{Installed: true, Intact: true, Job: want, Active: true, Where: where, Log: want.LogFile}},
+		{"edited by hand", edited, core.ScheduleStatus{Installed: true, Active: true, Where: where}},
 	} {
-		if tc.got != tc.want {
-			t.Errorf("%s: Status = %+v, want %+v", tc.name, tc.got, tc.want)
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s: Status =\n%+v\nwant\n%+v", tc.name, tc.got, tc.want)
 		}
+	}
+}
+
+// replaceIn edits the file at path as a user would by hand.
+func replaceIn(t *testing.T, path, old, replacement string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), old) {
+		t.Fatalf("%s lacks %q", path, old)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), old, replacement, 1)), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

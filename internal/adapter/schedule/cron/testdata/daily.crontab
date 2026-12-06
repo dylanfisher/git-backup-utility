@@ -1,4 +1,4 @@
 MAILTO=u@example.com
 0 * * * * /home/u/bin/mine
-# gbu: scheduled backup, written by "gbu schedule install"; "gbu schedule remove" deletes it
+# gbu: scheduled backup, written by "gbu schedule install"; "gbu schedule remove" deletes it; job eyJFdmVyeSI6MiwiSG91ciI6MywiTWludXRlIjo3LCJBcmdzIjpbIi9ob21lL3UvaXQncy9nYnUiLCJydW4iLCItLWNvbmZpZyIsIi9ob21lL3UvMTAwJS9jb25maWcuanNvbiJdLCJFbnYiOlsiUEFUSD0vaG9tZS91L2JpbjovdXNyL2JpbjovYmluIiwiWERHX1NUQVRFX0hPTUU9L2hvbWUvdS9zdGF0ZSJdLCJMb2dGaWxlIjoiL2hvbWUvdS9zdGF0ZS9nYnUvc2NoZWR1bGUubG9nIn0=
 7 3 * * * PATH='/home/u/bin:/usr/bin:/bin' XDG_STATE_HOME='/home/u/state' '/home/u/it'\''s/gbu' 'run' '--config' '/home/u/100\%/config.json' >>'/home/u/state/gbu/schedule.log' 2>&1

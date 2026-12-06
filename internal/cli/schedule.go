@@ -105,27 +105,102 @@ func runSchedule(ctx context.Context, o Options, args []string) int {
 			return fail(o.Stderr, err)
 		}
 	}
-	st, err := s.Status(ctx, job)
+	st, err := s.Status(ctx)
 	if err != nil {
 		return fail(o.Stderr, err)
 	}
-	when := describe(cfg.Schedule)
+	if action == install && (!st.Installed || !st.Intact || !st.Active) {
+		return fail(o.Stderr, fmt.Errorf("installed %s, but %s reports it not active", st.Where, name))
+	}
+	text, code := statusReport(name, again, st, job)
+	return write(o.Stderr, o.Stdout, text, code)
+}
+
+// statusReport describes what is installed, compared with job, the job install would write
+// from this config and this shell. A difference in what the config decides (the schedule and
+// the config file) or an entry that can't run exits 1. A difference in what the shell decides
+// (the PATH, the XDG variables and so the log file, the gbu binary) is only a note: status is
+// often run from another shell than install was, and the installed entry still runs (record
+// 0012).
+func statusReport(name, again string, st core.ScheduleStatus, job core.Job) (string, int) {
+	installed := st.Job
 	var head string
-	code = ExitFailed
+	code := ExitFailed
 	switch {
 	case !st.Installed:
 		head = fmt.Sprintf("%s: not installed; to install it, run:\n  %s", name, again)
-	case !st.Current:
-		head = fmt.Sprintf("%s: installed, but not as the config says (%s); to update it, run:\n  %s", name, when, again)
+	case !st.Intact || len(installed.Args) == 0:
+		head = fmt.Sprintf("%s: installed, but changed since gbu wrote it; to write it again, run:\n  %s", name, again)
+	case describe(installed) != describe(job):
+		head = fmt.Sprintf("%s: installed for %s, but the config says %s; to update it, run:\n  %s",
+			name, describe(installed), describe(job), again)
+	case !slices.Equal(installed.Args[1:], job.Args[1:]):
+		head = fmt.Sprintf("%s: installed to run %q, not %q; to switch it, run:\n  %s",
+			name, strings.Join(installed.Args[1:], " "), strings.Join(job.Args[1:], " "), again)
+	case !exists(installed.Args[0]):
+		head = fmt.Sprintf("%s: installed, but its gbu binary %s doesn't exist; to use this one, run:\n  %s",
+			name, installed.Args[0], again)
 	case !st.Active:
 		head = fmt.Sprintf("%s: installed, but not active; to load it again, run:\n  %s", name, again)
 	default:
-		head, code = fmt.Sprintf("%s: installed and active, %s", name, when), ExitOK
+		head, code = fmt.Sprintf("%s: installed and active, %s", name, describe(installed)), ExitOK
 	}
-	if action == install && code != ExitOK {
-		return fail(o.Stderr, fmt.Errorf("installed %s, but %s reports it not active", st.Where, name))
+	text := fmt.Sprintf("%s\nentry: %s\n", head, st.Where)
+	if st.Log != "" {
+		text += "log: " + st.Log + "\n"
 	}
-	return write(o.Stderr, o.Stdout, fmt.Sprintf("%s\nentry: %s\nlog: %s\n", head, st.Where, st.Log), code)
+	if code == ExitOK {
+		if diffs := shellDiffs(installed, job); len(diffs) > 0 {
+			text += fmt.Sprintf("note: this shell has a different %s than the install had; the scheduled run "+
+				"uses the installed ones. To give it this shell's, run:\n  %s\n", strings.Join(diffs, ", "), again)
+		}
+	}
+	if st.Note != "" {
+		text += "note: " + st.Note + "\n"
+	}
+	return text, code
+}
+
+// shellDiffs names what the shell decides that differs between the installed job and job.
+func shellDiffs(installed, job core.Job) []string {
+	var diffs []string
+	if installed.Args[0] != job.Args[0] {
+		diffs = append(diffs, fmt.Sprintf("gbu binary (installed: %s)", installed.Args[0]))
+	}
+	vars := func(env []string) map[string]string {
+		m := map[string]string{}
+		for _, kv := range env {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
+		}
+		return m
+	}
+	was, now := vars(installed.Env), vars(job.Env)
+	var names []string
+	for k := range was {
+		names = append(names, k)
+	}
+	for k := range now {
+		if _, ok := was[k]; !ok {
+			names = append(names, k)
+		}
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		if was[k] != now[k] {
+			diffs = append(diffs, k)
+		}
+	}
+	if installed.LogFile != job.LogFile {
+		diffs = append(diffs, fmt.Sprintf("log file (installed: %s)", installed.LogFile))
+	}
+	return diffs
+}
+
+// exists reports whether a file is at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // defaultScheduler returns the scheduler for an OS, for a config without "scheduler".
@@ -196,11 +271,11 @@ func checkInstallable(job core.Job, env config.Env) error {
 }
 
 // describe returns a schedule in words, such as "daily at 03:00".
-func describe(s config.Schedule) string {
+func describe(s core.Job) string {
 	switch s.Every {
-	case config.Hourly:
+	case core.Hourly:
 		return fmt.Sprintf("hourly at minute %02d", s.Minute)
-	case config.Weekly:
+	case core.Weekly:
 		return fmt.Sprintf("weekly on %s at %02d:%02d", core.WeeklyDay, s.Hour, s.Minute)
 	}
 	return fmt.Sprintf("daily at %02d:%02d", s.Hour, s.Minute)

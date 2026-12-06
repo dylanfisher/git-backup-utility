@@ -2,7 +2,6 @@ package coretest
 
 import (
 	"context"
-	"reflect"
 	"sync"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -15,6 +14,7 @@ type Scheduler struct {
 	mu       sync.Mutex
 	job      *core.Job
 	inactive bool
+	edited   bool
 	err      error
 }
 
@@ -28,7 +28,7 @@ func (s *Scheduler) Install(_ context.Context, job core.Job) error {
 	if s.err != nil {
 		return s.err
 	}
-	s.job = &job
+	s.job, s.edited = &job, false
 	return nil
 }
 
@@ -41,19 +41,19 @@ func (s *Scheduler) Remove(context.Context) (bool, error) {
 	return had, s.err
 }
 
-// Status compares the installed job with job. An installed job is active unless SetInactive
-// was called.
-func (s *Scheduler) Status(_ context.Context, job core.Job) (core.ScheduleStatus, error) {
+// Status reports the installed job. It is intact unless SetEdited was called, and active unless
+// SetInactive was.
+func (s *Scheduler) Status(context.Context) (core.ScheduleStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	installed := s.job != nil
-	return core.ScheduleStatus{
-		Installed: installed,
-		Current:   installed && reflect.DeepEqual(*s.job, job),
-		Active:    installed && !s.inactive,
-		Where:     SchedulerWhere,
-		Log:       job.LogFile,
-	}, s.err
+	st := core.ScheduleStatus{Where: SchedulerWhere}
+	if s.job != nil {
+		st.Installed, st.Active = true, !s.inactive
+		if !s.edited {
+			st.Intact, st.Job, st.Log = true, *s.job, s.job.LogFile
+		}
+	}
+	return st, s.err
 }
 
 // Job returns the installed job, and false when there is none.
@@ -71,6 +71,13 @@ func (s *Scheduler) SetInactive() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.inactive = true
+}
+
+// SetEdited makes the installed entry report as changed since it was written.
+func (s *Scheduler) SetEdited() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.edited = true
 }
 
 // Fail makes every later call return err.

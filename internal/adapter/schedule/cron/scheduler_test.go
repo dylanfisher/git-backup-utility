@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -102,7 +103,7 @@ func TestInstallReplacesItsLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := mine + marker + "\n" + line(job(core.Daily)) + "\n"
+	want := mine + strings.Join(block(job(core.Daily)), "\n") + "\n"
 	if *table != want {
 		t.Errorf("crontab =\n%s\nwant\n%s", *table, want)
 	}
@@ -154,39 +155,43 @@ func TestRemoveWithNothingInstalledWritesNothing(t *testing.T) {
 	}
 }
 
+// Status reads the installed job back from the marker line's record. A line edited by hand
+// isn't intact, since what runs is no longer what gbu wrote.
 func TestStatus(t *testing.T) {
 	t.Parallel()
-	r, _ := fakeCrontab(mine)
+	r, table := fakeCrontab(mine)
 	s := New(r)
 	ctx := t.Context()
 
-	before, err := s.Status(ctx, job(core.Daily))
+	before, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Install(ctx, job(core.Daily)); err != nil {
 		t.Fatal(err)
 	}
-	same, err := s.Status(ctx, job(core.Daily))
+	installed, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed, err := s.Status(ctx, job(core.Weekly))
+	*table = strings.Replace(*table, "7 3 * * *", "7 4 * * *", 1)
+	edited, err := s.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	log := job(core.Daily).LogFile
+	where := "crontab"
+	want := job(core.Daily)
 	for _, tc := range []struct {
 		name      string
 		got, want core.ScheduleStatus
 	}{
-		{"before install", before, core.ScheduleStatus{Where: "crontab", Log: log}},
-		{"same job", same, core.ScheduleStatus{Installed: true, Current: true, Active: true, Where: "crontab", Log: log}},
-		{"changed job", changed, core.ScheduleStatus{Installed: true, Active: true, Where: "crontab", Log: log}},
+		{"before install", before, core.ScheduleStatus{Where: where}},
+		{"installed", installed, core.ScheduleStatus{Installed: true, Intact: true, Job: want, Active: true, Where: where, Log: want.LogFile}},
+		{"edited by hand", edited, core.ScheduleStatus{Installed: true, Active: true, Where: where}},
 	} {
-		if tc.got != tc.want {
-			t.Errorf("%s: Status = %+v, want %+v", tc.name, tc.got, tc.want)
+		if !reflect.DeepEqual(tc.got, tc.want) {
+			t.Errorf("%s: Status =\n%+v\nwant\n%+v", tc.name, tc.got, tc.want)
 		}
 	}
 }

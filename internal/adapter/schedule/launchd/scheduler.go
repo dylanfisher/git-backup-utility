@@ -95,19 +95,30 @@ func (s *Scheduler) Remove(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
-// Status reads the plist and asks launchctl whether the agent is loaded.
-func (s *Scheduler) Status(ctx context.Context, job core.Job) (core.ScheduleStatus, error) {
-	st := core.ScheduleStatus{Where: s.path(), Log: job.LogFile}
+// Status reads the plist's job record and asks launchctl whether the agent is loaded.
+func (s *Scheduler) Status(ctx context.Context) (core.ScheduleStatus, error) {
+	st := core.ScheduleStatus{Where: s.path()}
 	got, err := os.ReadFile(s.path())
 	switch {
 	case err == nil:
-		st.Installed, st.Current = true, bytes.Equal(got, plist(job))
+		st.Installed = true
+		_, rest, _ := strings.Cut(string(got), recordStart)
+		record, _, _ := strings.Cut(rest, recordEnd)
+		if job, err := core.ParseJobRecord(record); err == nil && bytes.Equal(got, plist(job)) {
+			st.Intact, st.Job, st.Log = true, job, job.LogFile
+		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return st, err
 	}
 	st.Active, err = s.loaded(ctx)
 	return st, err
 }
+
+// The comment around the plist's job record. Base64 holds no "--", which would end it.
+const (
+	recordStart = "<!-- gbu-job: "
+	recordEnd   = " -->"
+)
 
 // loaded reports whether launchd has the agent loaded.
 func (s *Scheduler) loaded(ctx context.Context) (bool, error) {
@@ -124,7 +135,9 @@ func plist(job core.Job) []byte {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
+`)
+	b.WriteString(recordStart + core.JobRecord(job) + recordEnd + "\n")
+	b.WriteString(`<plist version="1.0">
 <dict>
 `)
 	str := func(indent, k, v string) {

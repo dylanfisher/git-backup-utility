@@ -22,10 +22,16 @@ picks the scheduler, and acts on gbu's one entry for the user.
   then checks with `status` that the scheduler has it active, and fails if not. It prints the
   schedule, the entry and the log.
 - `remove` unloads and deletes the entry. With none installed it says so and exits 0.
-- `status` prints whether the entry is installed, whether it is the one `install` would write
-  for the config now, and whether the scheduler has it active, with the entry and the log. It
-  exits 0 only when all three hold, and otherwise 1 with the `install` command to run, so a
-  script can check it. A config whose schedule changed since the install shows here.
+- `status` reads back the installed job and prints whether the entry is installed and active,
+  with the entry and the log. Each entry holds a job record: the job as base64 JSON in a comment
+  (in the plist, the service's first line, the crontab marker line), so `status` can tell what
+  was installed without parsing three formats, and from any shell. It exits 1, with the
+  `install` command to run, when the entry is missing, edited since gbu wrote it, not active,
+  runs a gbu binary that no longer exists, or differs in what the config decides: the schedule
+  and `at`, or the config path. It exits 0 when only what the shell decides differs (the PATH,
+  the XDG variables and so the log file, the gbu binary's path) and adds a note naming each
+  difference, because `status` is often run from another shell than `install` (an IDE, cron,
+  before `brew shellenv`), and the installed entry still runs as installed.
 
 **Config keys.** `schedule` is `hourly`, `daily` or `weekly`, default `daily`. `at` is `HH:MM`,
 24-hour local time, two digits each, default `03:00`; an hourly schedule uses only its minutes.
@@ -85,6 +91,11 @@ since the log names private repos. systemd sends them to the journal, read with
 - **Picking cron on Linux when `systemctl` is missing** — rejected: the choice would depend on the
   machine instead of the config. `status` and `install` report systemctl's error, and the
   `scheduler` key picks cron.
+- **`status` comparing the entry with the one this shell would install** — rejected: a status
+  from a shell with another PATH reported "not as the config says" and exited 1, blaming the
+  config for a difference in the shell.
+- **The installed job in a state file** — rejected: a shell with another `XDG_STATE_HOME` wouldn't
+  find it, and it could disagree with the entry. The record in the entry can't.
 - **A weekday key for weekly** — deferred until someone needs a day other than Sunday.
 
 ## Consequences

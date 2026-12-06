@@ -6,14 +6,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
 )
 
-// marker is the comment line above gbu's crontab line, which is how gbu finds the line again.
-const marker = `# gbu: scheduled backup, written by "gbu schedule install"; "gbu schedule remove" deletes it`
+// marker starts the comment line above gbu's crontab line, which is how gbu finds the line
+// again. The job record follows it on the same line.
+const marker = `# gbu: scheduled backup, written by "gbu schedule install"; "gbu schedule remove" deletes it; job `
 
 const crontab = "crontab"
 
@@ -31,49 +33,53 @@ func (s *Scheduler) Install(ctx context.Context, job core.Job) error {
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, append(lines, marker, line(job)))
+	return s.write(ctx, append(lines, block(job)...))
 }
 
 // Remove deletes gbu's line from the crontab.
 func (s *Scheduler) Remove(ctx context.Context) (bool, error) {
 	lines, ours, err := s.read(ctx)
-	if err != nil || ours == "" {
+	if err != nil || ours == nil {
 		return false, err
 	}
 	return true, s.write(ctx, lines)
 }
 
-// Status finds gbu's line in the crontab. cron runs every line it has, so an installed line is
-// an active one.
-func (s *Scheduler) Status(ctx context.Context, job core.Job) (core.ScheduleStatus, error) {
+// Status finds gbu's lines in the crontab and reads the job record back. cron runs every line
+// it has, so an installed line is an active one.
+func (s *Scheduler) Status(ctx context.Context) (core.ScheduleStatus, error) {
 	_, ours, err := s.read(ctx)
-	installed := ours != ""
-	return core.ScheduleStatus{
-		Installed: installed,
-		Current:   installed && ours == line(job),
-		Active:    installed,
-		Where:     "crontab",
-		Log:       job.LogFile,
-	}, err
+	st := core.ScheduleStatus{Installed: ours != nil, Active: ours != nil, Where: crontab}
+	if ours != nil {
+		job, perr := core.ParseJobRecord(strings.TrimPrefix(ours[0], marker))
+		if perr == nil && slices.Equal(ours, block(job)) {
+			st.Intact, st.Job, st.Log = true, job, job.LogFile
+		}
+	}
+	return st, err
 }
 
-// read returns the crontab's lines without gbu's, and gbu's line, or "" when there is none. A
-// user with no crontab has no lines.
-func (s *Scheduler) read(ctx context.Context) (others []string, ours string, err error) {
+// block returns gbu's two crontab lines for job: the marker with the job record, and the line
+// cron runs.
+func block(job core.Job) []string { return []string{marker + core.JobRecord(job), line(job)} }
+
+// read returns the crontab's lines without gbu's, and gbu's two lines, or nil when there are
+// none. A user with no crontab has no lines.
+func (s *Scheduler) read(ctx context.Context) (others, ours []string, err error) {
 	out, err := s.run.Run(ctx, nil, crontab, "-l")
 	if exit := (*command.ExitError)(nil); errors.As(err, &exit) && strings.Contains(exit.Stderr, "no crontab") {
-		return nil, "", nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	all := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if len(out) == 0 {
 		all = nil
 	}
 	for i := 0; i < len(all); i++ {
-		if all[i] == marker && i+1 < len(all) {
-			ours = all[i+1]
+		if strings.HasPrefix(all[i], marker) && i+1 < len(all) {
+			ours = all[i : i+2]
 			i++
 			continue
 		}

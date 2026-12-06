@@ -1,0 +1,9 @@
+# gbu-job: eyJFdmVyeSI6MiwiSG91ciI6MywiTWludXRlIjo3LCJBcmdzIjpbIi9ob21lL3UvbXkgYmluL2didSIsInJ1biIsIi0tY29uZmlnIiwiL2hvbWUvdS8xMDAlLyRIT01FL1wicVwiXFwuanNvbiJdLCJFbnYiOlsiUEFUSD0vaG9tZS91L215IGJpbjovdXNyL2JpbjovYmluIiwiWERHX1NUQVRFX0hPTUU9L2hvbWUvdS9zdGF0ZSJdLCJMb2dGaWxlIjoiL2hvbWUvdS9zdGF0ZS9nYnUvc2NoZWR1bGUubG9nIn0=
+[Unit]
+Description=gbu: back up git repos
+
+[Service]
+Type=oneshot
+Environment="PATH=/home/u/my bin:/usr/bin:/bin"
+Environment=XDG_STATE_HOME=/home/u/state
+ExecStart="/home/u/my bin/gbu" run --config "/home/u/100%%/$$HOME/\"q\"\\.json"

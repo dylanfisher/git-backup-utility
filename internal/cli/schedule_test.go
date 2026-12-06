@@ -14,10 +14,8 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/core/coretest"
 )
 
-// gbuPath is the gbu binary the tests' schedules run.
-const gbuPath = "/opt/gbu/bin/gbu"
-
-// scheduleTest is a config file, a home folder, a folder holding a git, and a fake scheduler.
+// scheduleTest is a config file, a home folder, a folder holding a git, a gbu binary, and a
+// fake scheduler.
 type scheduleTest struct {
 	dir, config, bin string
 	env              map[string]string
@@ -33,7 +31,7 @@ func newScheduleTest(t *testing.T, extra string) *scheduleTest {
 	dir := t.TempDir()
 	st := &scheduleTest{
 		dir: dir, config: filepath.Join(dir, "config.json"), bin: filepath.Join(dir, "bin"),
-		sched: &coretest.Scheduler{}, exe: gbuPath,
+		sched: &coretest.Scheduler{}, exe: filepath.Join(dir, "gbu"),
 	}
 	src := `{"sources": [{"kind": "list", "name": "s", "repos": ["/r"]}],
 		"destinations": [{"kind": "local", "name": "d", "path": "/d"}],` + extra + `}`
@@ -43,8 +41,10 @@ func newScheduleTest(t *testing.T, extra string) *scheduleTest {
 	if err := os.Mkdir(st.bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(st.bin, "git"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
+	for _, exe := range []string{filepath.Join(st.bin, "git"), st.exe} {
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A relative entry and a repeated one, which the scheduled PATH drops.
 	st.env = map[string]string{
@@ -88,7 +88,7 @@ func TestScheduleInstall(t *testing.T) {
 	state := filepath.Join(st.dir, "state", "gbu")
 	want := core.Job{
 		Every: core.Weekly, Hour: 4, Minute: 5,
-		Args:    []string{gbuPath, "run", "--config", st.config},
+		Args:    []string{st.exe, "run", "--config", st.config},
 		Env:     []string{"PATH=" + st.bin + ":/usr/bin", "XDG_STATE_HOME=" + filepath.Join(st.dir, "state")},
 		LogFile: filepath.Join(state, "schedule.log"),
 	}
@@ -245,8 +245,76 @@ func TestScheduleStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale, stdout, _ := st.run(t, "status")
-	if stale != ExitFailed || !strings.Contains(stdout, "hourly at minute 30") || !strings.Contains(stdout, "gbu schedule install --config") {
-		t.Errorf("after a config change: exit = %d, stdout = %q; want 1 and to install again", stale, stdout)
+	for _, s := range []string{"installed for daily at 03:00", "the config says hourly at minute 30", "gbu schedule install --config"} {
+		if stale != ExitFailed || !strings.Contains(stdout, s) {
+			t.Errorf("after a config change: exit = %d, stdout = %q; want 1 and %q", stale, stdout, s)
+		}
+	}
+}
+
+// status run from another shell, such as an IDE's or one with a different PATH, isn't a config
+// change: the installed entry still runs, so it exits 0 and notes the difference.
+func TestScheduleStatusFromAShellWithAnotherPath(t *testing.T) {
+	t.Parallel()
+	st := newScheduleTest(t, "")
+	if code, _, stderr := st.run(t, "install"); code != ExitOK {
+		t.Fatalf("install: exit = %d\n%s", code, stderr)
+	}
+	st.env["PATH"] = "/usr/bin"
+	delete(st.env, "XDG_STATE_HOME")
+
+	code, stdout, _ := st.run(t, "status")
+
+	if code != ExitOK || !strings.Contains(stdout, "installed and active, daily at 03:00") {
+		t.Errorf("exit = %d, stdout = %q; want 0 and installed and active", code, stdout)
+	}
+	for _, s := range []string{"note:", "PATH", "XDG_STATE_HOME", "log file (installed: ", filepath.Join(st.dir, "state", "gbu", "schedule.log")} {
+		if !strings.Contains(stdout, s) {
+			t.Errorf("stdout lacks %q:\n%s", s, stdout)
+		}
+	}
+	if strings.Contains(stdout, "the config says") {
+		t.Errorf("stdout blames the config:\n%s", stdout)
+	}
+}
+
+// A gbu binary moved or deleted after the install: another binary is a note, a missing one a
+// schedule that can't run.
+func TestScheduleStatusOfAMovedBinary(t *testing.T) {
+	t.Parallel()
+	st := newScheduleTest(t, "")
+	installed := st.exe
+	if code, _, stderr := st.run(t, "install"); code != ExitOK {
+		t.Fatalf("install: exit = %d\n%s", code, stderr)
+	}
+	st.exe = filepath.Join(st.bin, "git") // any file that exists
+
+	other, stdout, _ := st.run(t, "status")
+	if other != ExitOK || !strings.Contains(stdout, "note:") || !strings.Contains(stdout, installed) {
+		t.Errorf("another binary: exit = %d, stdout = %q; want 0 and a note naming the installed one", other, stdout)
+	}
+	if err := os.Remove(installed); err != nil {
+		t.Fatal(err)
+	}
+	gone, stdout, _ := st.run(t, "status")
+	if gone != ExitFailed || !strings.Contains(stdout, "doesn't exist") {
+		t.Errorf("binary gone: exit = %d, stdout = %q; want 1 and that it doesn't exist", gone, stdout)
+	}
+}
+
+// An entry edited by hand is reported as such, since what runs is no longer what gbu wrote.
+func TestScheduleStatusOfAnEditedEntry(t *testing.T) {
+	t.Parallel()
+	st := newScheduleTest(t, "")
+	if code, _, stderr := st.run(t, "install"); code != ExitOK {
+		t.Fatalf("install: exit = %d\n%s", code, stderr)
+	}
+	st.sched.SetEdited()
+
+	code, stdout, _ := st.run(t, "status")
+
+	if code != ExitFailed || !strings.Contains(stdout, "changed since gbu wrote it") {
+		t.Errorf("exit = %d, stdout = %q; want 1 and that it was changed", code, stdout)
 	}
 }
 
