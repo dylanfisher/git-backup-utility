@@ -36,7 +36,7 @@ func (r *Runner) ReachableObjects(ctx context.Context, gitDir string, tips []str
 	in := strings.Join(tips, "\n") + "\n"
 	out, err := r.Run(ctx, Cmd{
 		GitDir: gitDir,
-		Args:   []string{"rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin"},
+		Args:   []string{"rev-list", "--objects", "--no-object-names", "--ignore-missing", stdinFlag},
 		Stdin:  strings.NewReader(in),
 	})
 	if err != nil {

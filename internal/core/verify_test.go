@@ -36,14 +36,26 @@ func TestCompareRefs(t *testing.T) {
 			"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidB,
 			core.RefsArchive + "20261205T090000Z/refs/heads/x": oidA, "refs/pull/1/head": oidA,
 		}, nil},
-		{"a moved branch", map[string]string{"refs/heads/main": oidB, "refs/tags/v1": oidB, archive: oidB},
-			[]string{"refs/heads/main is " + oidB + " here but " + oidA + " in the cache"}},
-		{"a missing tag and archive ref", map[string]string{"refs/heads/main": oidA},
-			[]string{"refs/tags/v1 is missing", archive + " is missing"}},
-		{"a branch the cache lacks", map[string]string{"refs/heads/main": oidA, "refs/heads/gone": oidA, "refs/tags/v1": oidB, archive: oidB},
-			[]string{"refs/heads/gone is here but not in the cache"}},
-		{"a rewritten archive ref", map[string]string{"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidA},
-			[]string{archive + " is " + oidA + " here but " + oidB + " in the cache"}},
+		{
+			"a moved branch",
+			map[string]string{"refs/heads/main": oidB, "refs/tags/v1": oidB, archive: oidB},
+			[]string{"refs/heads/main is " + oidB + " here but " + oidA + " in the cache"},
+		},
+		{
+			"a missing tag and archive ref",
+			map[string]string{"refs/heads/main": oidA},
+			[]string{"refs/tags/v1 is missing", archive + " is missing"},
+		},
+		{
+			"a branch the cache lacks",
+			map[string]string{"refs/heads/main": oidA, "refs/heads/gone": oidA, "refs/tags/v1": oidB, archive: oidB},
+			[]string{"refs/heads/gone is here but not in the cache"},
+		},
+		{
+			"a rewritten archive ref",
+			map[string]string{"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidA},
+			[]string{archive + " is " + oidA + " here but " + oidB + " in the cache"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

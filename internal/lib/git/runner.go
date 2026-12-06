@@ -27,7 +27,9 @@ const (
 	// endOfOptions stops git reading the arguments after it as options, so a URL or ref name
 	// that starts with "-" stays an argument. Every git since 2.24 accepts it.
 	endOfOptions = "--end-of-options"
-	head         = "HEAD"
+	// stdinFlag makes a command read its input, such as ref updates or object IDs, from stdin.
+	stdinFlag = "--stdin"
+	head      = "HEAD"
 	// versionCmd is the subcommand that prints git's version, and the second word it prints.
 	versionCmd = "version"
 )

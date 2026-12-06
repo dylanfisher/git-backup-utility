@@ -49,7 +49,11 @@ func TestVerifyWhileARunHoldsTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = l.Release() })
+	t.Cleanup(func() {
+		if err := l.Release(); err != nil {
+			t.Error(err)
+		}
+	})
 	code, _, stderr := st.runVerify(t)
 	if code != ExitLocked || !strings.Contains(stderr, "lock") {
 		t.Errorf("exit %d, stderr %q; want %d and the lock error", code, stderr, ExitLocked)

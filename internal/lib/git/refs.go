@@ -57,7 +57,7 @@ func (r *Runner) UpdateRefs(ctx context.Context, gitDir string, updates []RefUpd
 		}
 		in.WriteString(c)
 	}
-	_, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"update-ref", "-z", "--stdin"}, Stdin: strings.NewReader(in.String())})
+	_, err := r.Run(ctx, Cmd{GitDir: gitDir, Args: []string{"update-ref", "-z", stdinFlag}, Stdin: strings.NewReader(in.String())})
 	return err
 }
 

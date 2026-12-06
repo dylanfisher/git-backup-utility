@@ -92,7 +92,7 @@ func verifyText(r core.VerifyReport) (string, int) {
 	switch {
 	case r.Canceled:
 		fmt.Fprintf(&b, "verify canceled: %d of %d %s failed before it stopped\n", failed, copies, copiesWord(copies))
-	case failed > 0:
+	case r.Failed():
 		fmt.Fprintf(&b, "verify failed: %d of %d %s failed\n", failed, copies, copiesWord(copies))
 	default:
 		fmt.Fprintf(&b, "verify ok: %d %s of %d %s passed\n", copies, copiesWord(copies), len(r.Repos), plural(len(r.Repos), "repo"))

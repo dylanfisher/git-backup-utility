@@ -149,8 +149,11 @@ func Verify(ctx context.Context, opts VerifyOptions) VerifyReport {
 func verifyRepo(ctx context.Context, opts VerifyOptions, rs *RepoState) RepoCheck {
 	repo := rs.repo(rs.ID)
 	c := RepoCheck{Label: repo.Label()}
-	// State.check made sure every place is a valid path.
-	rel, _ := repo.Path()
+	rel, err := repo.Path()
+	if err != nil {
+		c.Cache = err
+		return c
+	}
 	cachePath := filepath.Join(opts.CacheRoot, rel)
 	if _, err := os.Stat(cachePath); errors.Is(err, fs.ErrNotExist) {
 		c.Cache = fmt.Errorf("the cache has no copy at %s", cachePath)
