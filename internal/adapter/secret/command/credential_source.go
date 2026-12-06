@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
 )
 
 var _ core.CredentialSource = (*CredentialSource)(nil)
@@ -56,20 +57,11 @@ func (s *CredentialSource) Read(ctx context.Context) (core.Secret, error) {
 	cmd := exec.CommandContext(tctx, shell, "-c", s.command)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	cmd.WaitDelay = waitDelay
 	// Its own process group holds the shell and everything it starts, so a cancel or timeout
 	// kills them all, not just the shell, and no child is left holding the output open.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	err := cmd.Run()
-	if tctx.Err() != nil && cmd.Process != nil {
-		// The shell may have exited before the cancel, leaving a child in the group that
-		// Cancel never reached. ESRCH means none is left; macOS answers EPERM when the only
-		// members left are zombies.
-		kerr := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if kerr != nil && !errors.Is(kerr, syscall.ESRCH) && !errors.Is(kerr, syscall.EPERM) {
-			return core.Secret{}, fmt.Errorf("command %q: kill process group %d: %w", s.command, cmd.Process.Pid, kerr)
-		}
+	err := command.RunInGroup(tctx, cmd, command.Group{Signal: syscall.SIGKILL, WaitDelay: waitDelay})
+	if kerr := (*command.KillError)(nil); errors.As(err, &kerr) {
+		return core.Secret{}, fmt.Errorf("command %q: %w", s.command, err)
 	}
 	if err != nil {
 		switch {

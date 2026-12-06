@@ -165,7 +165,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       child's stdin: `security add-generic-password -w <secret>` would show it in `ps`.
       Records: 0003. Verify: through a fake command runner; the secret never appears in
       arguments, logs or errors.
-- [ ] **3d Run hooks** (after 3a). `on_failure` and `on_success` commands in the config, run with
+- [x] **3d Run hooks** `eba6d5f` (after 3a). `on_failure` and `on_success` commands in the config, run with
       the summary in environment variables (enough for `osascript`, an `ntfy` curl, or a ping to
       a dead-man's-switch service such as healthchecks.io, which is what catches a schedule that
       never fires). Records: a new one, numbered by the orchestrator. Verify: each runs only on
@@ -336,3 +336,6 @@ One line per entry, dated, newest last.
   push so a repo's `.lfsconfig` can't redirect it, download errors fail the fetch, `.gitattributes`
   reads cap at 1 MiB, and an existing destination object must be a regular file of the right size.
   Real git-lfs behavior is unchecked here; record 0018 lists the owner checks.
+- 2026-12-05: 3d merged after review (PASS): `on_success`/`on_failure` hooks run after `gbu run`
+  with `GBU_*` variables (NUL bytes dropped), never receive a secret, and never change the exit
+  code. The process-group run moved to lib/command. Record 0019 notes Ctrl-C during a hook.

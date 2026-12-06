@@ -1,6 +1,7 @@
 // Package command runs programs other than git, such as launchctl, systemctl and crontab,
 // behind an interface that tests replace with commandtest.Runner, so no test touches the real
-// system.
+// system. RunInGroup is the one way gbu runs a program, git included, that a cancel or timeout
+// must stop along with every child it started.
 package command
 
 import (

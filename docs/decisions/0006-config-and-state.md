@@ -74,6 +74,10 @@ not TOML or YAML.
   `"at": "03:00"` in local time. Every scheduler can express that. Both have those defaults;
   `at` is two-digit 24-hour `HH:MM`, weekly runs on Sunday, and an optional `"scheduler"`
   (`launchd`, `systemd` or `cron`) overrides the one picked by OS ([0012](0012-schedules.md)).
+- `on_success` and `on_failure` are optional top-level strings, each a line for `/bin/sh -c`
+  that `gbu run` starts after a run with that outcome ([0019](0019-run-hooks.md)). Unset, no
+  hook runs; an empty string is an error. Their examples in the default file ping
+  healthchecks.io and post the summary to ntfy.
 - Run state (the last run, each repo's result per destination, repos no longer listed, and the
   mapping from a repo's ID to its cache path and to the path each destination last used) is JSON
   under `$XDG_STATE_HOME/gbu/` (default `~/.local/state/gbu/`). gbu writes it and never asks the
@@ -131,3 +135,4 @@ Adding a key means one entry in the table; the parser, the default file and the 
 - 2026-12-05: step 2d. The state file's name, contents, atomic write, and what happens to one
   that doesn't match or can't be read. Review: written after each rename move too, and
   `unlisted_since` instead of a gone-upstream mark.
+- 2026-12-05: step 3d. The `on_success` and `on_failure` keys ([0019](0019-run-hooks.md)).
