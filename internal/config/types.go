@@ -18,8 +18,8 @@ type key struct {
 	doc      string // one or two sentences for the default file and the docs
 }
 
-// valueType is a type a key can hold. Later kinds add types here (booleans, string enums,
-// durations, nested objects) by implementing it.
+// valueType is a type a key can hold. Later kinds add types here (durations, nested
+// objects) by implementing it.
 type valueType interface {
 	// describe names the type in messages, as in "want an integer, got a string".
 	describe() string
@@ -48,6 +48,8 @@ type values map[string]any
 func (v values) str(name string) string { return get[string](v, name) }
 
 func (v values) integer(name string) int { return get[int](v, name) }
+
+func (v values) flag(name string) bool { return get[bool](v, name) }
 
 // strs returns a list of strings, from the file ([]any) or from a default ([]string). The
 // result is a copy, so a caller can't change a default shared by every config.
@@ -171,6 +173,36 @@ func (t integer) decode(d *decoder, path string, n *node) (any, bool) {
 	return nil, false
 }
 
+// boolean is true or false.
+type boolean struct{}
+
+func (boolean) describe() string { return boolNode.describe() }
+
+func (t boolean) decode(d *decoder, path string, n *node) (any, bool) {
+	if n.kind != boolNode {
+		d.wrongType(path, t, n)
+		return nil, false
+	}
+	return n.b, true
+}
+
+// oneOf is a string from a fixed set of choices, listed in name order.
+type oneOf struct{ choices []string }
+
+func (oneOf) describe() string { return stringNode.describe() }
+
+func (t oneOf) decode(d *decoder, path string, n *node) (any, bool) {
+	s, ok := text{}.decode(d, path, n)
+	if !ok {
+		return nil, false
+	}
+	if !slices.Contains(t.choices, s.(string)) {
+		d.at(n.off, path, "%q isn't one of: %s", s, strings.Join(t.choices, ", "))
+		return nil, false
+	}
+	return s, true
+}
+
 // list is a list of item values. It needs at least one entry unless allowEmpty is set; noun
 // names an entry in the message for an empty list.
 type list struct {
@@ -198,6 +230,9 @@ func (t list) decode(d *decoder, path string, n *node) (any, bool) {
 	}
 	return out, ok
 }
+
+// pathKey is the name of a kind's key that holds an absPath, in each kind that has one.
+const pathKey = "path"
 
 // absPath is a folder or file path that is absolute or starts with ~/. A relative path is an
 // error, because a scheduled run starts in a folder the user didn't choose.

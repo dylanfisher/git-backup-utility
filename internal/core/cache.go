@@ -86,27 +86,31 @@ func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, app
 	return repo, a, nil
 }
 
-// stage creates the cache repo at gitDir if it is missing, reads the remote's default branch
-// when repo doesn't name one, and fetches the remote's branches and tags into staging. The live
-// refs are not touched.
+// stage reads the remote's default branch when repo doesn't name one or is optional, creates
+// the cache repo at gitDir if it is missing, and fetches the remote's branches and tags into
+// staging. The live refs are not touched. The remote is read before the cache repo is made,
+// so an optional repo whose remote has none (an error wrapping git.ErrNotFound) leaves no
+// empty cache repo behind.
 func (c *cache) stage(ctx context.Context, repo Repo, gitDir string) (Repo, error) {
-	// Init creates any missing directories above gitDir, the cache root included. On an existing
-	// repo it only rewrites the settings, which puts back any that changed.
-	if err := c.git.Init(ctx, gitDir, cacheInit); err != nil {
-		return repo, err
-	}
-	if repo.DefaultBranch == "" {
+	if repo.DefaultBranch == "" || repo.Optional {
 		ref, err := c.git.DefaultBranch(ctx, repo.CloneURL)
 		switch {
 		case errors.Is(err, git.ErrNoHEAD):
 			// An empty repo or a detached HEAD: back it up, and leave HEAD as it is.
 		case err != nil:
 			return repo, err
+		case repo.DefaultBranch != "":
+			// An optional repo that names its default branch was read only to see that it exists.
 		case strings.HasPrefix(ref, refsHeads):
 			repo.DefaultBranch = strings.TrimPrefix(ref, refsHeads)
 		default:
 			// A HEAD outside refs/heads/ names no branch, which is the same as none.
 		}
+	}
+	// Init creates any missing directories above gitDir, the cache root included. On an existing
+	// repo it only rewrites the settings, which puts back any that changed.
+	if err := c.git.Init(ctx, gitDir, cacheInit); err != nil {
+		return repo, err
 	}
 	return repo, c.fetchStaged(ctx, gitDir, repo.CloneURL)
 }

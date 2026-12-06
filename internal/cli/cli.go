@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -33,8 +34,13 @@ const (
 )
 
 // Build turns a loaded config into the run's sources and destinations, every one running git
-// through g. The entry point supplies it, since it is the tier that knows every adapter.
-type Build func(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
+// through g and logging to log. The entry point supplies it, since it is the tier that knows
+// every adapter.
+type Build func(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination)
+
+// Credentials turns a loaded config's credentials into a resolver that reads environment
+// variables through env. The entry point supplies it, as it does Build.
+type Credentials func(cfg config.Config, env config.Env) *core.Credentials
 
 // Options is one invocation of gbu. Every field is required.
 type Options struct {
@@ -55,6 +61,8 @@ type Options struct {
 	Scheduler func(name, home string) core.Scheduler
 	// Executable returns the absolute path of the running gbu, which a schedule runs.
 	Executable func() (string, error)
+	// Credentials makes the resolver for the config's credentials.
+	Credentials Credentials
 }
 
 // command is one subcommand. run gets the arguments after the command's name.

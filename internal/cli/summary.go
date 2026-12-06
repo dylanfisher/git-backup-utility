@@ -50,6 +50,8 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 		fmt.Fprintf(b, "%s: failed: %s\n", name, indent(r.Err))
 	case core.StatusSkipped:
 		fmt.Fprintf(b, "%s: skipped, the run was canceled first\n", name)
+	case core.StatusAbsent:
+		fmt.Fprintf(b, "%s: skipped, not found upstream, as for a wiki with no pages yet\n", name)
 	default:
 		fmt.Fprintf(b, "%s: %s, %d %s changed\n", name, r.Status, r.Changed, plural(r.Changed, "ref"))
 	}
@@ -91,7 +93,7 @@ func (t *totals) add(r core.RepoResult) {
 		t.ok++
 	case core.StatusFailed:
 		t.failed++
-	case core.StatusSkipped:
+	case core.StatusSkipped, core.StatusAbsent:
 		t.skipped++
 	case core.StatusPlanned:
 		t.planned++

@@ -5,18 +5,24 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"time"
 
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/cron"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/launchd"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/systemd"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/command"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/env"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/secret/file"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/github"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/source/list"
 	"github.com/dylanfisher/git-backup-utility/internal/cli"
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
-	"github.com/dylanfisher/git-backup-utility/internal/lib/command"
+	runner "github.com/dylanfisher/git-backup-utility/internal/lib/command"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
@@ -36,15 +42,55 @@ func run(ctx context.Context, args []string, env config.Env, stdout, stderr io.W
 	return cli.Main(ctx, cli.Options{
 		Args: args, Env: env, Stdout: stdout, Stderr: stderr, Version: version, Build: build,
 		Scheduler: scheduler, Executable: os.Executable,
+		Credentials: credentials,
 	})
+}
+
+// credentials makes one credential source per configured credential, reading environment
+// variables through e. A settings type with no case here is a kind added to config without
+// its adapter, a programming error.
+func credentials(cfg config.Config, e config.Env) *core.Credentials {
+	srcs := map[string]core.CredentialSource{}
+	for _, c := range cfg.Credentials {
+		switch set := c.Settings.(type) {
+		case config.EnvCredential:
+			srcs[c.Name] = env.New(set.Variable, e.Getenv)
+		case config.FileCredential:
+			srcs[c.Name] = file.New(set.Path)
+		case config.CommandCredential:
+			srcs[c.Name] = command.New(set.Command)
+		default:
+			panic(fmt.Sprintf("gbu: no adapter for credential %s's settings %T", c.Name, set))
+		}
+	}
+	return core.NewCredentials(srcs)
 }
 
 // build makes one adapter per configured source and destination. A settings type with no case
 // here is a kind added to config without its adapter, a programming error.
-func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination) {
+func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, []core.Destination) {
 	var sources []core.Source
 	for _, s := range cfg.Sources {
 		switch set := s.Settings.(type) {
+		case config.GitHubSource:
+			sources = append(sources, github.New(github.Options{
+				Name:         s.Name,
+				Credential:   set.Credential,
+				Token:        unresolved(set.Credential),
+				APIURL:       github.APIURL,
+				GitHost:      github.GitHost,
+				Client:       github.NewHTTPClient(apiTimeout),
+				Clock:        clock.Real{},
+				Log:          log,
+				Affiliations: set.Affiliations,
+				Owners:       set.Owners,
+				Include:      set.Include,
+				Exclude:      set.Exclude,
+				Forks:        set.Forks,
+				Archived:     set.Archived,
+				Private:      set.Private,
+				Wikis:        set.Wikis,
+			}))
 		case config.ListSource:
 			sources = append(sources, list.New(s.Name, set.Repos))
 		default:
@@ -68,11 +114,23 @@ func build(cfg config.Config, g *git.Runner) ([]core.Source, []core.Destination)
 func scheduler(name, home string) core.Scheduler {
 	switch name {
 	case config.Cron:
-		return cron.New(command.Exec{})
+		return cron.New(runner.Exec{})
 	case config.Launchd:
-		return launchd.New(home, os.Getuid(), command.Exec{}, clock.Real{})
+		return launchd.New(home, os.Getuid(), runner.Exec{}, clock.Real{})
 	case config.Systemd:
-		return systemd.New(home, os.Getuid(), command.Exec{})
+		return systemd.New(home, os.Getuid(), runner.Exec{})
 	}
 	panic(fmt.Sprintf("gbu: no adapter for scheduler %q", name))
+}
+
+// apiTimeout bounds each request to a host's API, so a hung connection fails the listing
+// instead of blocking every scheduled run after it.
+const apiTimeout = 5 * time.Minute
+
+// unresolved returns a token getter that fails: build doesn't receive the credential
+// resolver, so a github source fails its listing with an error that names the credential.
+func unresolved(name string) func(context.Context) (string, error) {
+	return func(context.Context) (string, error) {
+		return "", fmt.Errorf("credential %q isn't passed to github sources yet", name)
+	}
 }

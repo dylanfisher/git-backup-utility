@@ -144,9 +144,9 @@ func TestParseErrors(t *testing.T) {
 			`2:14: sources: is empty; add at least one source`,
 			`3:19: destinations: is empty; add at least one destination`,
 		}},
-		{"unknown kind", "{\n" + `"sources": [{"kind": "github", "name": "s"}],` + "\n" +
+		{"unknown kind", "{\n" + `"sources": [{"kind": "gitlab", "name": "s"}],` + "\n" +
 			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
-			`2:22: sources[0].kind: unknown source kind "github"; the kinds are: list`,
+			`2:22: sources[0].kind: unknown source kind "gitlab"; the kinds are: github, list`,
 		}},
 		{"missing kind", "{\n" + `"sources": [{"name": "s", "repos": ["/r"]}],` + "\n" +
 			`"destinations": [{"kind": "local", "name": "d", "path": "/d"}]}`, []string{
@@ -254,7 +254,7 @@ func TestParseReportsEveryErrorInFileOrder(t *testing.T) {
 	want := strings.Join([]string{
 		`c.json:3:18: concurrency: must be at least 1, got 0`,
 		`c.json:5:45: sources[0].repos[0]: "rel" is a relative path; write an absolute path or one starting with ~/`,
-		`c.json:6:14: sources[1].kind: unknown source kind "nope"; the kinds are: list`,
+		`c.json:6:14: sources[1].kind: unknown source kind "nope"; the kinds are: github, list`,
 		`c.json:8:65: destinations[0]: unknown key "extra"`,
 		`c.json:9:3: unknown key "colour"`,
 	}, "\n")

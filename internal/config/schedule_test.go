@@ -42,11 +42,11 @@ func TestParseScheduleErrors(t *testing.T) {
 		want  []string
 	}{
 		{`  "schedule": "monthly"`, []string{
-			`4:15: schedule: want one of "daily", "hourly", "weekly", got "monthly"`,
+			`4:15: schedule: "monthly" isn't one of: daily, hourly, weekly`,
 		}},
 		{`  "schedule": 1`, []string{`4:15: schedule: want a string, got a number`}},
 		{`  "scheduler": "anacron"`, []string{
-			`4:16: scheduler: want one of "cron", "launchd", "systemd", got "anacron"`,
+			`4:16: scheduler: "anacron" isn't one of: cron, launchd, systemd`,
 		}},
 		{`  "at": "3:00"`, []string{`4:9: at: want a time as HH:MM, such as "03:00", got "3:00"`}},
 		{`  "at": "24:00"`, []string{`4:9: at: want a time as HH:MM, such as "03:00", got "24:00"`}},

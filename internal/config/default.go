@@ -119,7 +119,8 @@ func jsonValue(v any) string {
 	return string(out)
 }
 
-// docLines describes the keys every entry has, then each kind and its keys.
+// docLines describes the keys every entry has, then each kind and its keys, with the default
+// of a key that has one: an entry's example line shows only its required keys.
 func (l *kindedList[S]) docLines() []string {
 	lines := []string{"Each " + l.noun + " has these keys:"}
 	for _, k := range l.common() {
@@ -128,7 +129,11 @@ func (l *kindedList[S]) docLines() []string {
 	for _, kd := range l.sorted() {
 		lines = append(lines, "", "Kind "+jsonValue(kd.name)+": "+kd.doc)
 		for _, k := range kd.keys {
-			lines = append(lines, "  "+jsonValue(k.name)+": "+k.doc)
+			line := "  " + jsonValue(k.name) + ": " + k.doc
+			if k.def != nil {
+				line += " Default: " + jsonValue(k.def) + "."
+			}
+			lines = append(lines, line)
 		}
 	}
 	return lines

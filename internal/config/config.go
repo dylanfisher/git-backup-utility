@@ -23,6 +23,8 @@ type Config struct {
 	Concurrency int
 	// Schedule is when and how "gbu schedule install" has the OS run the backup.
 	Schedule Schedule
+	// Credentials lists where secrets come from, in file order. It may be empty.
+	Credentials []Credential
 }
 
 // Source is one entry of "sources".

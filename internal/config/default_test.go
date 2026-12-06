@@ -43,12 +43,23 @@ func TestDefaultFileWithExamplesValidates(t *testing.T) {
 	}
 
 	want := Config{
-		Sources: []Source{{Name: "my-repos", Settings: ListSource{Repos: []string{
-			"https://github.com/you/project.git", "/home/u/code/notes",
-		}}}},
+		Sources: []Source{
+			{Name: "my-github", Settings: GitHubSource{
+				Credential: "github", Affiliations: []string{"owner"},
+				Forks: true, Archived: true, Private: true, Wikis: true,
+			}},
+			{Name: "my-repos", Settings: ListSource{Repos: []string{
+				"https://github.com/you/project.git", "/home/u/code/notes",
+			}}},
+		},
 		Destinations: []Destination{{Name: "backup-disk", Settings: LocalDestination{Path: "/home/u/Backups/git"}}},
 		Concurrency:  4,
 		Schedule:     Schedule{Every: Daily, Hour: 3, Scheduler: "cron"},
+		Credentials: []Credential{
+			{Name: "github-cli", Settings: CommandCredential{Command: "gh auth token"}},
+			{Name: "github", Settings: EnvCredential{Variable: "GITHUB_TOKEN"}},
+			{Name: "github-file", Settings: FileCredential{Path: "/home/u/.config/gbu/github-token"}},
+		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("parse =\n%+v\nwant\n%+v", cfg, want)
@@ -74,7 +85,7 @@ func TestDefaultFileExamplesAreItsCommentedLines(t *testing.T) {
 			t.Errorf("line %d: %q doesn't uncomment to %q", i+1, commented[i], plain[i])
 		}
 	}
-	want := len(sources.kinds) + len(destinations.kinds)
+	want := len(sources.kinds) + len(destinations.kinds) + len(credentials.kinds)
 	for _, k := range sortedTopKeys() {
 		if k.def == nil && k.example != nil {
 			want++

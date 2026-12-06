@@ -1,11 +1,5 @@
 package config
 
-import (
-	"fmt"
-	"slices"
-	"strings"
-)
-
 // Every is how often "gbu schedule install" runs the backup: the "schedule" key.
 type Every string
 
@@ -40,7 +34,7 @@ func init() {
 	const every, at, scheduler = "schedule", "at", "scheduler"
 	registerTopKey(key{
 		name: every,
-		typ:  enum{string(Daily), string(Hourly), string(Weekly)},
+		typ:  oneOf{choices: []string{string(Daily), string(Hourly), string(Weekly)}},
 		def:  string(Daily), // record 0002: daily unless the config says otherwise
 		doc: `How often "gbu schedule install" has the OS run the backup: "hourly", "daily" or ` +
 			`"weekly" (on Sundays). Run "gbu schedule install" again after changing it.`,
@@ -55,32 +49,11 @@ func init() {
 	})
 	registerTopKey(key{
 		name:    scheduler,
-		typ:     enum(Schedulers),
+		typ:     oneOf{choices: Schedulers},
 		example: Cron,
 		doc: `Which OS scheduler "gbu schedule install" uses: "launchd", "systemd" (a user timer) ` +
 			`or "cron". Unset, it is launchd on macOS and systemd on Linux.`,
 	}, func(c *Config, v values) { c.Schedule.Scheduler = v.str(scheduler) })
-}
-
-// enum is a string that is one of a fixed list, given in name order.
-type enum []string
-
-func (enum) describe() string { return stringNode.describe() }
-
-func (t enum) decode(d *decoder, path string, n *node) (any, bool) {
-	if n.kind != stringNode {
-		d.wrongType(path, t, n)
-		return nil, false
-	}
-	if !slices.Contains(t, n.str) {
-		quoted := make([]string, len(t))
-		for i, s := range t {
-			quoted[i] = fmt.Sprintf("%q", s)
-		}
-		d.at(n.off, path, "want one of %s, got %q", strings.Join(quoted, ", "), n.str)
-		return nil, false
-	}
-	return n.str, true
 }
 
 // clockTime is a time of day as HH:MM, two digits each, in 24-hour time.
