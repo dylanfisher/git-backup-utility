@@ -70,8 +70,12 @@ since the log names private repos. systemd sends them to the journal, read with
   `gbu.timer` (`OnCalendar`, `Persistent=true`, so a time missed while off runs at the next
   boot) to `~/.config/systemd/user`, fixed rather than from `XDG_CONFIG_HOME`, since systemd
   reads its own environment. Then `daemon-reload`, `enable` and `restart` of the timer, so a
-  running timer takes a changed schedule. A user timer runs only while the user's systemd
-  instance does: logged in, or always after `loginctl enable-linger`.
+  running timer takes a changed schedule. `systemctl is-active` exiting 3 or 4 means not
+  active; any other failure, such as no user bus, is an error. A user timer runs only while the
+  user's systemd instance does: logged in, or always after `loginctl enable-linger`. So
+  `install` and `status` ask `loginctl show-user <uid> --property=Linger` and, unless it says
+  `yes`, add a note with the command; when loginctl fails, the note carries its error instead of
+  failing the command over a hint.
 - `cron` keeps the user's crontab and adds one line under a marker comment, which `install`
   replaces and `remove` deletes. The variables go before the command, every word is
   single-quoted, `%` is escaped, and the output is appended to the log. `crontab -l` failing

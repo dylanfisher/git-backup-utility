@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,10 +53,22 @@ func read(t *testing.T, home, unit string) []byte {
 	return b
 }
 
+// uid is the user whose lingering loginctl reports.
+const uid = 1000
+
 // inactive answers systemctl is-active as for a timer that isn't running.
 func inactive(c commandtest.Call) ([]byte, error) {
-	if c.Args[2] == "is-active" {
+	if c.Args[0] == systemctl && c.Args[2] == "is-active" {
 		return nil, commandtest.Exit(c, 3, "")
+	}
+	return lingering(c)
+}
+
+// lingering answers loginctl as for a user with lingering on, and every other call with
+// success.
+func lingering(c commandtest.Call) ([]byte, error) {
+	if c.Args[0] == "loginctl" {
+		return []byte("yes\n"), nil
 	}
 	return nil, nil
 }
@@ -75,7 +88,7 @@ func TestInstallWritesTheUnitsAndEnablesTheTimer(t *testing.T) {
 			home := t.TempDir()
 			r := &commandtest.Runner{}
 
-			if err := New(home, r).Install(t.Context(), job(tc.every)); err != nil {
+			if err := New(home, uid, r).Install(t.Context(), job(tc.every)); err != nil {
 				t.Fatal(err)
 			}
 
@@ -99,7 +112,7 @@ func TestInstallFailsWhenSystemctlFails(t *testing.T) {
 		return nil, commandtest.Exit(c, 1, "Failed to connect to bus")
 	}}
 
-	err := New(t.TempDir(), r).Install(t.Context(), job(core.Daily))
+	err := New(t.TempDir(), uid, r).Install(t.Context(), job(core.Daily))
 
 	if err == nil {
 		t.Fatal("Install succeeded, want systemctl's error")
@@ -110,7 +123,7 @@ func TestRemoveDisablesAndDeletes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	r := &commandtest.Runner{}
-	s := New(home, r)
+	s := New(home, uid, r)
 	if err := s.Install(t.Context(), job(core.Daily)); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +148,7 @@ func TestRemoveWithNothingInstalled(t *testing.T) {
 	t.Parallel()
 	r := &commandtest.Runner{}
 
-	removed, err := New(t.TempDir(), r).Remove(t.Context())
+	removed, err := New(t.TempDir(), uid, r).Remove(t.Context())
 
 	if err != nil || removed {
 		t.Errorf("Remove = %v, %v; want false, nil", removed, err)
@@ -150,10 +163,10 @@ func TestRemoveWithNothingInstalled(t *testing.T) {
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	s := New(home, &commandtest.Runner{})
+	s := New(home, uid, &commandtest.Runner{Respond: lingering})
 	ctx := t.Context()
 
-	before, err := New(home, &commandtest.Runner{Respond: inactive}).Status(ctx)
+	before, err := New(home, uid, &commandtest.Runner{Respond: inactive}).Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,5 +212,66 @@ func replaceIn(t *testing.T, path, old, replacement string) {
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(b), old, replacement, 1)), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// is-active exits 3 for an inactive timer and 4 for an unknown one; any other failure, such as
+// no user bus, is an error rather than a timer reported as stopped.
+func TestStatusReportsSystemctlFailures(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if err := New(home, uid, &commandtest.Runner{}).Install(t.Context(), job(core.Daily)); err != nil {
+		t.Fatal(err)
+	}
+	r := &commandtest.Runner{Respond: func(c commandtest.Call) ([]byte, error) {
+		return nil, commandtest.Exit(c, 1, "Failed to connect to bus: No medium found")
+	}}
+
+	_, err := New(home, uid, r).Status(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "Failed to connect to bus") {
+		t.Errorf("Status error = %v, want systemctl's", err)
+	}
+}
+
+// A user timer stops when the user logs out unless lingering is on, so Status says how to turn
+// it on when it is off, or when loginctl can't tell.
+func TestStatusNotesLingering(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		answer   func(c commandtest.Call) ([]byte, error)
+		wantNote string
+	}{
+		{"on", func(commandtest.Call) ([]byte, error) { return []byte("yes\n"), nil }, ""},
+		{"off", func(commandtest.Call) ([]byte, error) { return []byte("no\n"), nil }, "loginctl enable-linger"},
+		{"unknown", func(c commandtest.Call) ([]byte, error) {
+			return nil, commandtest.Exit(c, 1, "Could not get properties")
+		}, "Could not get properties"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := &commandtest.Runner{Respond: func(c commandtest.Call) ([]byte, error) {
+				if c.Args[0] == "loginctl" {
+					return tc.answer(c)
+				}
+				return nil, nil
+			}}
+			s := New(t.TempDir(), uid, r)
+			if err := s.Install(t.Context(), job(core.Daily)); err != nil {
+				t.Fatal(err)
+			}
+
+			st, err := s.Status(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantNote == "" && st.Note != "" || !strings.Contains(st.Note, tc.wantNote) {
+				t.Errorf("Note = %q, want one holding %q", st.Note, tc.wantNote)
+			}
+			if !slices.Contains(r.Lines(), "loginctl show-user 1000 --property=Linger --value") {
+				t.Errorf("calls = %q, want loginctl show-user for uid 1000", r.Lines())
+			}
+		})
 	}
 }

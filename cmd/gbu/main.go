@@ -72,7 +72,7 @@ func scheduler(name, home string) core.Scheduler {
 	case config.Launchd:
 		return launchd.New(home, os.Getuid(), command.Exec{})
 	case config.Systemd:
-		return systemd.New(home, command.Exec{})
+		return systemd.New(home, os.Getuid(), command.Exec{})
 	}
 	panic(fmt.Sprintf("gbu: no adapter for scheduler %q", name))
 }

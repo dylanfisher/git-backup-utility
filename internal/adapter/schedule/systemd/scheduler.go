@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dylanfisher/git-backup-utility/internal/core"
@@ -32,12 +33,15 @@ var _ core.Scheduler = (*Scheduler)(nil)
 // Scheduler is core.Scheduler for systemd user units.
 type Scheduler struct {
 	home string
+	uid  int
 	run  command.Runner
 }
 
-// New returns a Scheduler that writes units under home, an absolute path, and runs systemctl
-// through r.
-func New(home string, r command.Runner) *Scheduler { return &Scheduler{home: home, run: r} }
+// New returns a Scheduler that writes units under home, an absolute path, for the user with
+// uid, and runs systemctl and loginctl through r.
+func New(home string, uid int, r command.Runner) *Scheduler {
+	return &Scheduler{home: home, uid: uid, run: r}
+}
 
 // dir is the folder for the user's own units. It is fixed rather than taken from
 // XDG_CONFIG_HOME, because systemd reads its own environment, not the shell's.
@@ -120,13 +124,36 @@ func (s *Scheduler) Status(ctx context.Context) (core.ScheduleStatus, error) {
 			st.Intact, st.Job = true, job
 		}
 	}
-	// is-active exits non-zero for a unit that is inactive, failed or unknown alike.
+	// is-active exits 3 for an inactive or failed unit and 4 for an unknown one. Any other
+	// failure, such as no user bus to talk to, is systemctl failing, not a stopped timer.
 	_, err := s.run.Run(ctx, nil, systemctl, "--user", "is-active", "--quiet", timer)
-	if exit := (*command.ExitError)(nil); errors.As(err, &exit) {
-		return st, nil
+	exit := (*command.ExitError)(nil)
+	switch {
+	case err == nil:
+		st.Active = true
+	case !errors.As(err, &exit) || exit.Code != 3 && exit.Code != 4:
+		return st, err
 	}
-	st.Active = err == nil
-	return st, err
+	if st.Installed {
+		st.Note = s.lingerNote(ctx)
+	}
+	return st, nil
+}
+
+// lingerNote returns how to keep the timer running after the user logs out, unless lingering is
+// already on. A user's systemd instance, and so the timer, stops at logout without it. When
+// loginctl can't tell, the note says so rather than failing status over a hint.
+func (s *Scheduler) lingerNote(ctx context.Context) string {
+	const hint = "a systemd user timer runs only while you are logged in, unless lingering is on; " +
+		"to run it after you log out too, run: loginctl enable-linger"
+	out, err := s.run.Run(ctx, nil, "loginctl", "show-user", strconv.Itoa(s.uid), "--property=Linger", "--value")
+	switch {
+	case err != nil:
+		return fmt.Sprintf("couldn't check lingering (%v); %s", err, hint)
+	case strings.TrimSpace(string(out)) == "yes":
+		return ""
+	}
+	return hint
 }
 
 func (s *Scheduler) systemctl(ctx context.Context, args ...string) error {
