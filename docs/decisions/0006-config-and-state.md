@@ -59,6 +59,10 @@ not TOML or YAML.
     as an option such as `--upload-pack`.
   - A scp-style entry with no host (`:path`, `user@:path`) is an error: git would run ssh with
     an empty host, and the `list` source can't name the repo, so every run would fail it.
+  - A kind may check a rule across its keys, reported at the entry: a `git` destination's
+    `init` needs an `ssh` or `file` URL. Its `url` is checked when the file loads
+    ([0005](0005-destination-kinds.md) has the rules), so a bad template fails every run
+    before it starts rather than one repo at a time.
   - The default file can't name the user's repos or folder, so it holds an empty `sources` and
     `destinations` with one commented-out example entry per kind, and each key's description
     above it. It parses, and fails validation only on the two empty lists, whose errors say to
@@ -105,3 +109,5 @@ Adding a key means one entry in the table; the parser, the default file and the 
   make a URL. A scp-style entry with no host is an error.
 - 2026-12-05: step 3b. The `schedule`, `at` and `scheduler` keys: defaults, the HH:MM format,
   weekly on Sunday, and the scheduler picked by OS ([0012](0012-schedules.md)).
+- 2026-12-05: step 4a. The `git` destination's `init` is a boolean, and a kind can check a
+  rule across its keys.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	gitdest "github.com/dylanfisher/git-backup-utility/internal/adapter/dest/git"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/cron"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/launchd"
@@ -115,6 +116,8 @@ func build(cfg config.Config, g *git.Runner, log *slog.Logger) ([]core.Source, [
 		switch set := d.Settings.(type) {
 		case config.LocalDestination:
 			dests = append(dests, local.New(d.Name, set.Path, g, clock.Real{}))
+		case config.GitDestination:
+			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, g, clock.Real{}))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}
