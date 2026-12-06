@@ -63,7 +63,8 @@ func (d *Destination) Name() string { return d.name }
 // remote (core.MirrorRefs): a ref it deletes or moves without keeping the old object gets an
 // archive ref here, unless one from the cache already keeps that object, so the copy never
 // drops a commit even when the cache was lost and rebuilt. HEAD then points at
-// repo.DefaultBranch, or stays as it was when that is empty.
+// repo.DefaultBranch, or stays as it was when that is empty. Last, the cache's LFS objects
+// that the copy lacks are copied into it.
 func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath string) error {
 	rel, err := repo.Path()
 	if err != nil {
@@ -129,10 +130,13 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, rel, dir, cach
 	if err := core.MirrorRefs(ctx, d.git, d.clock, dir, cachePath); err != nil {
 		return err
 	}
-	if repo.DefaultBranch == "" {
-		return nil
+	if repo.DefaultBranch != "" {
+		if err := d.git.SetHEAD(ctx, dir, "refs/heads/"+repo.DefaultBranch); err != nil {
+			return err
+		}
 	}
-	return d.git.SetHEAD(ctx, dir, "refs/heads/"+repo.DefaultBranch)
+	// After the refs, so a failed copy, such as on a full disk, doesn't hold back the history.
+	return copyLFSObjects(ctx, cachePath, dir)
 }
 
 // addArchives fetches the cache's archive refs that the repo at dir lacks. It compares the two

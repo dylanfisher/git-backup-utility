@@ -59,7 +59,7 @@ func (r *Runner) WithCredential(cred Credential) (*Runner, error) {
 		u.Fragment != "" || !credentialHost.MatchString(u.Host) {
 		return nil, fmt.Errorf("git: credential URL %q isn't an http(s) scheme and host alone", WithoutUserinfo(cred.URL))
 	}
-	if u.Scheme != schemeHTTPS && (u.Scheme != "http" || !IsLoopback(u.Hostname())) {
+	if u.Scheme != schemeHTTPS && (u.Scheme != schemeHTTP || !IsLoopback(u.Hostname())) {
 		return nil, fmt.Errorf("git: credential URL %q isn't https, or http to this machine", cred.URL)
 	}
 	for _, f := range []struct{ name, value string }{{"username", cred.Username}, {"password", cred.Password}} {

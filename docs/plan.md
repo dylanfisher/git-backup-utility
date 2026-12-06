@@ -223,7 +223,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       updates refs, then deletes the packs nothing references. Records: amends 0004 and 0005.
       Verify: the destination's object count stays bounded over repeated repacks, and `verify`
       passes after each one.
-- [ ] **5c ∥ Git LFS.** When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
+- [x] **5c ∥ Git LFS.** `8ced574` When `git-lfs` is installed and a repo uses LFS, fetch every LFS object
       into the cache and carry it to destinations. Without `git-lfs`, warn once per repo. Verify:
       skipped (with the reason logged) when `git-lfs` isn't on the test machine.
 - [ ] **5d Archive retention** (after 5b). An optional policy for `refs/gbu/archive/*` (for example,
@@ -332,3 +332,7 @@ One line per entry, dated, newest last.
 - 2026-12-05: 6a merged after the orchestrator's read of the diff: `scripts/release` builds four
   stripped binaries and checksums into `dist/`; `gbu version` falls back to the module version,
   then `devel+<rev>`.
+- 2026-12-05: 5c merged after review (PASS with fixes): the LFS endpoint is pinned on fetch and
+  push so a repo's `.lfsconfig` can't redirect it, download errors fail the fetch, `.gitattributes`
+  reads cap at 1 MiB, and an existing destination object must be a regular file of the right size.
+  Real git-lfs behavior is unchecked here; record 0018 lists the owner checks.

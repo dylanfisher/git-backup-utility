@@ -4,8 +4,10 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -91,7 +93,8 @@ func (d *Destination) Rename(_ context.Context, from, to core.Repo) (string, err
 // object, so the target never drops a commit even when the cache was lost and rebuilt (record
 // 0004). These go in batches of refspecs, each one atomic push. Only after every batch landed
 // does a last push make the target's branches and tags match the cache's, pruning the rest. A push can't set the target's HEAD; with init, the init
-// points it at repo.DefaultBranch on every update, unless that is empty.
+// points it at repo.DefaultBranch on every update, unless that is empty. Last, the cache's
+// LFS objects, if it has any, go to the target's LFS server with git lfs push --all.
 func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath string) error {
 	remote, err := d.remote(repo)
 	if err != nil {
@@ -158,10 +161,32 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 	if err != nil {
 		return err
 	}
-	if !plan.Mirror {
-		return nil
+	if plan.Mirror {
+		if err := g.Push(ctx, cachePath, remote, core.TargetRefspecs, true); err != nil {
+			return err
+		}
 	}
-	return g.Push(ctx, cachePath, remote, core.TargetRefspecs, true)
+	return pushLFS(ctx, g, cachePath, remote)
+}
+
+// pushLFS pushes the cache's LFS objects to remote's LFS server with g, on every update, since
+// git-lfs asks the server which objects it lacks. It runs after the refs, so a target with no
+// LFS server, as a NAS over ssh often is, still gets every ref and fails loudly here (record
+// 0018). A cache with no LFS objects pushes nothing, and so does a machine without git-lfs:
+// the run has already warned that the repo's LFS objects aren't backed up.
+func pushLFS(ctx context.Context, g *libgit.Runner, cachePath, remote string) error {
+	if _, err := os.Stat(libgit.LFSObjects(cachePath)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	switch err := g.LFSPushAll(ctx, cachePath, remote); {
+	case errors.Is(err, libgit.ErrNoLFS):
+		return nil
+	case err != nil:
+		return fmt.Errorf("push LFS objects: %w", err)
+	}
+	return nil
 }
 
 // batches calls f with specs in order, at most d.batch at a time, and stops at the first error.

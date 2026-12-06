@@ -1,7 +1,7 @@
 # 0005. Three destination kinds: local, git and S3
 
 - **Date:** 2026-12-05
-- **Status:** accepted
+- **Status:** accepted; amended by [0018](0018-git-lfs.md) (each kind carries LFS objects)
 
 ## Context
 
@@ -144,6 +144,10 @@ error must leave one whole copy at one place or the other. A destination that is
 keeps its old copy, and the summary names it. `local` creates the folders above the new place
 below the root, never the root, and leaves the folders the old copy emptied.
 
+**LFS objects.** After the refs, `local` copies the cache's `lfs/objects` files the copy lacks,
+and `git` runs `git lfs push --all` to the target; `s3` is to upload them as it uploads packs
+([0018](0018-git-lfs.md)).
+
 A destination failing affects only that destination; the others still run.
 
 ## Alternatives considered
@@ -192,3 +196,5 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: step 2d. How a run asks a destination to follow a rename (`core.Renamer`), what
   its errors mean, and what happens at a destination without it. The `git` destination
   implements it, replacing 4a's `Target` and `LeftBehind`, which nothing called.
+- 2026-12-05: step 5c. `local` and `git` carry the cache's LFS objects, after the refs
+  ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.

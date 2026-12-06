@@ -240,9 +240,10 @@ feed:
 	wg.Wait()
 }
 
-// backup fetches one repo into the cache and, when that succeeded, updates each destination
-// from it. Destinations of a repo whose fetch failed are skipped: the cache holds nothing they
-// lack from the last run that reached them.
+// backup fetches one repo into the cache, its LFS objects included, and, when the fetch and
+// the ref transaction succeeded, updates each destination from it. Destinations of a repo
+// whose fetch failed are skipped: the cache holds nothing they lack from the last run that
+// reached them. A failed LFS fetch fails the repo, but destinations are still updated.
 func (w worker) backup(ctx context.Context, res *RepoResult) {
 	if ctx.Err() != nil {
 		return
@@ -265,6 +266,16 @@ func (w worker) backup(ctx context.Context, res *RepoResult) {
 	}
 	res.Status = StatusOK
 	log.Info("fetched", "changed", a.changed, "archived", len(a.archived))
+	// An LFS failure fails the repo but still lets destinations take the refs just applied:
+	// they are complete and consistent, and an LFS server that lost an object would
+	// otherwise hold the whole repo back on every run (record 0004).
+	switch noLFS, err := w.cache.fetchLFS(ctx, repo, res.CachePath); {
+	case err != nil:
+		res.Status, res.Err = StatusFailed, err
+		log.Error("fetch LFS objects", "err", logLine(err))
+	case noLFS:
+		log.Warn("the repo uses Git LFS but git-lfs isn't installed, so its LFS objects aren't backed up")
+	}
 	for i, d := range w.opts.Destinations {
 		if ctx.Err() != nil {
 			return

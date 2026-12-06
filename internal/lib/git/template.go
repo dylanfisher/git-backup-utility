@@ -19,6 +19,7 @@ const (
 	schemeSSH   = "ssh"
 	schemeFile  = "file"
 	schemeHTTPS = "https"
+	schemeHTTP  = "http"
 )
 
 // templateSchemes are the URL schemes a RemoteTemplate may use. git:// is left out: it has no
