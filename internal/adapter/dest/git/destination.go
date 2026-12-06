@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -19,6 +20,11 @@ var _ core.Destination = (*Destination)(nil)
 // ever added, so one the cache has lost, as a rebuilt cache has, stays at the target.
 const archiveRefspec = core.RefsArchive + "*:" + core.RefsArchive + "*"
 
+// batchSize is how many refspecs one fetch or push takes. A refspec naming an archive ref is
+// about 150 bytes, so a batch stays near 100 KB, well under the argument limit of macOS (1 MB,
+// environment included) and Linux (2 MB), however many refs a rebuilt cache leaves to archive.
+const batchSize = 500
+
 // Destination pushes each repo to its own target repo. It is safe for concurrent use on
 // different repos.
 type Destination struct {
@@ -27,6 +33,8 @@ type Destination struct {
 	init  bool
 	git   *libgit.Runner
 	clock clock.Clock
+	// batch is how many refspecs one git call takes; batchSize outside tests.
+	batch int
 
 	mu sync.Mutex
 	// claimed maps each target this run pushed to, in lower case, to the repo that did.
@@ -37,7 +45,7 @@ type Destination struct {
 // With init, a missing target is created with `git init --bare` over ssh, or for a file://
 // URL. clk dates the archive refs it makes at a target.
 func New(name string, url libgit.RemoteTemplate, init bool, runner *libgit.Runner, clk clock.Clock) *Destination {
-	return &Destination{name: name, url: url, init: init, git: runner, clock: clk, claimed: map[string]string{}}
+	return &Destination{name: name, url: url, init: init, git: runner, clock: clk, batch: batchSize, claimed: map[string]string{}}
 }
 
 // Name returns the destination's name from the config.
@@ -70,11 +78,11 @@ func (d *Destination) LeftBehind(repo core.Repo, previous string) (string, error
 // Update brings repo's target up to date with the cache repo at cachePath. The target must
 // exist, unless the destination was made with init. It first adds the cache's archive refs
 // the target lacks, and fails if the target holds a different commit under the name of one,
-// since an archive ref never changes. In the same push it adds an archive ref for each of the
-// target's branches and tags that the next push would delete or move without keeping the old
+// since an archive ref never changes. Along with them it adds an archive ref for each of the
+// target's branches and tags that the last push would delete or move without keeping the old
 // object, so the target never drops a commit even when the cache was lost and rebuilt (record
-// 0004). A second push then makes the target's branches and tags match the cache's, pruning
-// the rest. Each push is atomic. A push can't set the target's HEAD; with init, the init
+// 0004). These go in batches of refspecs, each one atomic push. Only after every batch landed
+// does a last push make the target's branches and tags match the cache's, pruning the rest. A push can't set the target's HEAD; with init, the init
 // points it at repo.DefaultBranch on every update, unless that is empty.
 func (d *Destination) Update(ctx context.Context, repo core.Repo, cachePath string) error {
 	remote, err := d.remote(repo)
@@ -122,21 +130,36 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 			lost[i] = a.Ref
 			archives = append(archives, a.Object+":"+a.Archive)
 		}
-		if err := d.git.Fetch(ctx, cachePath, remote, lost, false); err != nil {
+		err := d.batches(lost, func(specs []string) error {
+			return d.git.Fetch(ctx, cachePath, remote, specs, false)
+		})
+		if err != nil {
 			return err
 		}
 	}
-	// Archives go first, so a run stopped between the two pushes never leaves a moved branch
-	// without its archive.
-	if len(archives) > 0 {
-		if err := d.git.Push(ctx, cachePath, remote, archives, false); err != nil {
-			return err
-		}
+	// Archives go first, every batch of them, so a run stopped before the last never leaves a
+	// moved branch without its archive. A batch that landed before a failure is reused by the
+	// next update: PlanTarget skips an object an archive ref of the same ref already holds.
+	err = d.batches(archives, func(specs []string) error {
+		return d.git.Push(ctx, cachePath, remote, specs, false)
+	})
+	if err != nil {
+		return err
 	}
 	if !plan.Mirror {
 		return nil
 	}
 	return d.git.Push(ctx, cachePath, remote, core.TargetRefspecs, true)
+}
+
+// batches calls f with specs in order, at most d.batch at a time, and stops at the first error.
+func (d *Destination) batches(specs []string, f func([]string) error) error {
+	for batch := range slices.Chunk(specs, d.batch) {
+		if err := f(batch); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *Destination) remote(repo core.Repo) (string, error) {

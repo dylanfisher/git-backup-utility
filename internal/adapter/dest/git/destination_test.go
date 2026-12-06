@@ -222,14 +222,7 @@ func TestUpdateWithInitCreatesTheTargetAndPointsHEAD(t *testing.T) {
 // git quotes.
 func TestUpdateWithInitOverSSH(t *testing.T) {
 	f := newFixture(t)
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "ssh")
-	script := "#!/bin/sh\n# Runs the last argument, the remote command, here instead of on a host.\nfor last; do :; done\nexec sh -c \"$last\"\n"
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_SSH_COMMAND", fake)
-	t.Setenv("GIT_SSH_VARIANT", "simple")
+	useFakeSSH(t)
 	tmpl, err := git.ParseRemoteTemplate("ssh://nas" + f.root + "/{owner}/{name}.git")
 	if err != nil {
 		t.Fatal(err)
@@ -244,6 +237,19 @@ func TestUpdateWithInitOverSSH(t *testing.T) {
 	if got, want := f.refs(t, target, ""), f.wantRefs(t); !maps.Equal(got, want) {
 		t.Errorf("target refs = %v, want %v", got, want)
 	}
+}
+
+// useFakeSSH makes git's ssh a stand-in that runs the remote command locally. It sets the
+// environment, so its test can't run in parallel.
+func useFakeSSH(t *testing.T) {
+	t.Helper()
+	fake := filepath.Join(t.TempDir(), "ssh")
+	script := "#!/bin/sh\n# Runs the last argument, the remote command, here instead of on a host.\nfor last; do :; done\nexec sh -c \"$last\"\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", fake)
+	t.Setenv("GIT_SSH_VARIANT", "simple")
 }
 
 func head(t *testing.T, r *git.Runner, gitDir string) string {

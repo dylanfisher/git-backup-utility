@@ -28,7 +28,10 @@ and one passed as an argument shows up in `ps` output to anyone on the machine.
   passphrase must load it into an agent; gbu doesn't set `GIT_SSH_COMMAND`, which would
   override the user's.
 - Only the transports gbu uses run: `GIT_ALLOW_PROTOCOL=file:git:http:https:ssh`. That refuses
-  `ext::`, `fd::` and any `git-remote-<name>` found on `PATH`.
+  `ext::`, `fd::` and any `git-remote-<name>` found on `PATH`. A source may still fetch over
+  `git` or `http`, but a `git` destination pushes only over `ssh`, `https` and `file`
+  ([0005](0005-destination-kinds.md)): a push over `http` would send its credential in
+  cleartext.
 - Arguments from outside, such as a remote URL or a ref name, follow `--end-of-options` (git
   2.24), and a remote that starts with `-` is refused. Repository paths and local remotes must
   be absolute: git runs in `/`, so a relative path would point somewhere else without an error.
@@ -100,3 +103,4 @@ user's own credential helper isn't consulted.
   transactions stay under `refs/`; noted the `safe.directory` consequence.
 - 2026-12-05: step 4a. The `git` destination's `git init --bare` on the target runs as
   `ls-remote`'s upload-pack command, a fixed script that takes the path from git's quoting.
+- 2026-12-05: step 4a review. A `git` destination refuses `http://` targets.

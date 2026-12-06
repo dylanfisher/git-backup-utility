@@ -31,7 +31,7 @@ func init() {
 			typ:      remoteTemplate{},
 			required: true,
 			example:  "ssh://nas/volume1/backups/{host}/{owner}/{name}.git",
-			doc: "The target's URL: ssh://, https://, http://, file:// or host:path, with " +
+			doc: "The target's URL: ssh://, https://, file:// or host:path, with " +
 				"{owner} and {name}, and optionally {host}, in the path. Without {host}, two " +
 				"hosts' repos with the same owner and name would share a target, and the run " +
 				"fails the second.",

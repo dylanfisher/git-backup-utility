@@ -15,7 +15,6 @@ func TestParseRemoteTemplateAccepts(t *testing.T) {
 		"nas:backups/{owner}/{name}.git":                "ssh",
 		"git@nas:{owner}/{name}":                        "ssh",
 		"https://gitea.example.com/{owner}-{name}.git":  "https",
-		"http://gitea.lan/backup/{owner}/{name}.git":    "http",
 		"file:///srv/backups/{host}/{owner}/{name}.git": "file",
 	} {
 		tmpl, err := git.ParseRemoteTemplate(in)
@@ -39,6 +38,7 @@ func TestParseRemoteTemplateRefuses(t *testing.T) {
 		"-oProxyCommand=x:{owner}/{name}": "starts with -",
 		"/srv/backups/{owner}/{name}.git": "local path",
 		"git://host/{owner}/{name}.git":   "scheme",
+		"http://host/{owner}/{name}.git":  "scheme",
 		"ssh://nas/backups/{name}.git":    "{owner}",
 		"ssh://nas/backups/{owner}.git":   "{name}",
 		"ssh://{host}/{owner}/{name}.git": "path",

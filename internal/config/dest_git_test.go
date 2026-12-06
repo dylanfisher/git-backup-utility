@@ -58,6 +58,7 @@ func TestParseGitDestinationErrors(t *testing.T) {
 		{`{"kind": "git", "name": "g", "url": "-oProxyCommand=x:{owner}/{name}"}`, "starts with -"},
 		{`{"kind": "git", "name": "g", "url": "ssh://nas/{owner}/{name}", "init": "yes"}`, "init: want true or false, got a string"},
 		{`{"kind": "git", "name": "g", "url": "https://h/{owner}/{name}", "init": true}`, `"init" needs an ssh:// or host:path url`},
+		{`{"kind": "git", "name": "g", "url": "http://h/{owner}/{name}"}`, "the scheme must be one of ssh, https, file"},
 	} {
 		_, err := parse("c.json", []byte(gitDestSrc(tt.dest)), testHome)
 		var errs Errors
