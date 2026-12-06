@@ -190,7 +190,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       push to a `file://` bare repo; the archived refs arrive and `refs/gbu/incoming/` doesn't; a
       branch deleted upstream is gone at the target and present under the archive; a missing
       target fails with a clear message.
-- [ ] **4b ∥ `s3` destination.** `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
+- [x] **4b ∥ `s3` destination.** `977d435` `internal/adapter/dest/s3` on aws-sdk-go-v2: sync the cache's
       bare-repo files, new packs only (multipart for large ones), then one generated
       `packed-refs` object and `HEAD`, written last; a renamed repo is copied to its new prefix
       server-side, and the old prefix is removed once the new one is complete; `endpoint`,
@@ -339,3 +339,9 @@ One line per entry, dated, newest last.
 - 2026-12-05: 3d merged after review (PASS): `on_success`/`on_failure` hooks run after `gbu run`
   with `GBU_*` variables (NUL bytes dropped), never receive a secret, and never change the exit
   code. The process-group run moved to lib/command. Record 0019 notes Ctrl-C during a hook.
+- 2026-12-05: 4b merged after review (PASS with fixes): HEAD marks a complete copy so a stopped
+  rename recovers, a pack is skipped only when its name matches its checksum and its size matches
+  (its `.idx` always follows it), `packed-refs` is parsed strictly, and the part size grows past
+  640 GB. s3 also carries LFS objects (amends 0018). Record 0017 notes one machine per bucket and
+  the cleartext risk of an http endpoint. Dependencies: aws-sdk-go-v2 core, `config` and
+  `service/s3`; `feature/s3/manager` is deprecated, so multipart is hand-written.

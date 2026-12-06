@@ -8,7 +8,7 @@ Instructions for AI coding agents working in this repo. Humans: see [README.md](
 
 - **Language:** Go, pinned by the `go` and `toolchain` lines in `go.mod`. Builds `gbu`, one static binary for macOS and Linux
 - **Package manager:** Go modules. Dev tools (golangci-lint, deadcode) are pinned in `tools/go.mod`, run as `go tool -modfile=tools/go.mod <tool>`
-- **Framework:** none; standard library only, `flag` for the CLI
+- **Framework:** none; stdlib, `flag`, AWS SDK v2 in `dest/s3` ([0008](docs/decisions/0008-s3-via-aws-sdk-go-v2.md))
 - **Test framework:** `go test`
 - **Layout:** `cmd/gbu` entry, `internal/` tiers; tests beside the code as `*_test.go` — tiers and search recipes: [docs/map.md](docs/map.md)
 - **Version:** [Semantic Versioning](https://semver.org), in `VERSION`. Bump rules: [docs/writing.md](docs/writing.md#versioning)

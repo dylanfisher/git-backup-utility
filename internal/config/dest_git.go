@@ -72,7 +72,7 @@ func init() {
 				return `"init" needs an ssh:// or host:path url, where git can run a command on ` +
 					`the target's host; over ` + t.Scheme() + `, create each repo on the host first`
 			}
-			if v.str(credentialKey) != "" && t.Scheme() != "https" {
+			if v.str(credentialKey) != "" && t.Scheme() != schemeHTTPS {
 				return `"credential" needs an https:// url; over ` + t.Scheme() + `, git uses your ` +
 					`ssh keys or the file system instead`
 			}

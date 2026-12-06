@@ -11,6 +11,7 @@ import (
 
 	gitdest "github.com/dylanfisher/git-backup-utility/internal/adapter/dest/git"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/local"
+	"github.com/dylanfisher/git-backup-utility/internal/adapter/dest/s3"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/cron"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/launchd"
 	"github.com/dylanfisher/git-backup-utility/internal/adapter/schedule/systemd"
@@ -127,6 +128,15 @@ func (gh githubHosts) build(cfg config.Config, g *git.Runner, creds *core.Creden
 				auth = core.Auth{Credential: set.Credential, Username: set.Username}
 			}
 			dests = append(dests, gitdest.New(d.Name, set.URL, set.Init, auth, creds, g, clock.Real{}))
+		case config.S3Destination:
+			opts := s3.Options{
+				Name: d.Name, Bucket: set.Bucket, Prefix: set.Prefix, Region: set.Region,
+				Endpoint: set.Endpoint, PathStyle: set.PathStyle, Git: g, Clock: clock.Real{},
+			}
+			if !set.DefaultChain {
+				opts.Credentials, opts.AccessKeyID, opts.SecretAccessKey = creds, set.AccessKeyID, set.SecretAccessKey
+			}
+			dests = append(dests, s3.New(opts))
 		default:
 			panic(fmt.Sprintf("gbu: no adapter for destination %s's settings %T", d.Name, set))
 		}

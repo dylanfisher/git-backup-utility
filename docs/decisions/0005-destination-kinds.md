@@ -1,7 +1,8 @@
 # 0005. Three destination kinds: local, git and S3
 
 - **Date:** 2026-12-05
-- **Status:** accepted; amended by [0018](0018-git-lfs.md) (each kind carries LFS objects)
+- **Status:** accepted; amended by [0017](0017-s3-object-layout.md) (the `s3` layout, update
+  order and rename) and [0018](0018-git-lfs.md) (each kind carries LFS objects)
 
 ## Context
 
@@ -196,5 +197,7 @@ replaces pack files, which a later S3 sync then has to re-upload and clean up (p
 - 2026-12-05: step 2d. How a run asks a destination to follow a rename (`core.Renamer`), what
   its errors mean, and what happens at a destination without it. The `git` destination
   implements it, replacing 4a's `Target` and `LeftBehind`, which nothing called.
+- 2026-12-05: step 4b. The `s3` kind's object layout, update order, archive refs, multipart
+  uploads and how a stopped rename recovers are in [0017](0017-s3-object-layout.md).
 - 2026-12-05: step 5c. `local` and `git` carry the cache's LFS objects, after the refs
   ([0018](0018-git-lfs.md)); `s3` is left to step 4b or a follow-up.
