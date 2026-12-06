@@ -105,6 +105,10 @@ func runRestore(ctx context.Context, o Options, args []string) int {
 	}
 	res, err := core.Restore(ctx, core.RestoreOptions{Git: g, From: dest, Repo: at, To: dir, Branch: branch})
 	if err != nil {
+		// A checkout that failed after the copy still reports LFS objects that are missing.
+		if res.LFS != nil {
+			fail(o.Stderr, res.LFS)
+		}
 		return fail(o.Stderr, err)
 	}
 	return write(o.Stderr, o.Stdout, restoredText(res, at, dest.Name(), dir), restoredCode(o, res))

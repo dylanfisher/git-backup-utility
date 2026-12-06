@@ -134,6 +134,7 @@ func TestRestoreUsage(t *testing.T) {
 		{[]string{restoreRepo}, "needs --to"},
 		{[]string{restoreRepo, "--to", "/x", "--before", "2026-12-01"}, "can't be used together"},
 		{[]string{restoreRepo, "--before", "yesterday"}, "--before"},
+		{[]string{restoreRepo, "--before", "2026-13-01"}, "want YYYY-MM-DD"},
 	} {
 		code, stdout, stderr := rt.run(t, c.args...)
 		if code != ExitUsage || stdout != "" || !strings.Contains(stderr, c.want) || !strings.Contains(stderr, "usage: gbu restore") {
@@ -267,9 +268,42 @@ func TestRestoreListsArchivedRefs(t *testing.T) {
 	if code != ExitOK || !strings.HasPrefix(stdout, want) {
 		t.Errorf("exit %d\nstdout:\n%s\nwant prefix:\n%s\nstderr:\n%s", code, stdout, want, stderr)
 	}
-	code, stdout, _ = rt.run(t, restoreRepo, "--before", "2026-12-01T00:00:00Z")
-	if code != ExitOK || !strings.HasPrefix(stdout, "0 archived refs before") {
-		t.Errorf("exit %d, stdout %q", code, stdout)
+	// The archive ref was made at 2026-12-01T00:00:00Z: a bare date is midnight UTC, so that
+	// day doesn't list it, and a time in another zone compares as the instant it names.
+	for before, n := range map[string]string{
+		"2026-12-01":                "0 archived refs",
+		"2026-12-01T00:00:00Z":      "0 archived refs",
+		"2026-11-30T19:00:01-05:00": "1 archived ref",
+	} {
+		code, stdout, _ = rt.run(t, restoreRepo, "--before", before)
+		if code != ExitOK || !strings.Contains(stdout, n+" before "+before+" ") {
+			t.Errorf("--before %s: exit %d, stdout %q, want %q", before, code, stdout, n)
+		}
+	}
+}
+
+// LFS objects that can't be restored fail the command, exit 1, with the history restored and
+// checked out.
+func TestRestoreWithoutTheLFSObjectsFails(t *testing.T) {
+	t.Parallel()
+	rt := newRestoreTest(t, "a")
+	rt.backUp(t, "a")
+	lfs := filepath.Join(rt.roots["a"], restoreRepo, "lfs", "objects")
+	if err := os.MkdirAll(lfs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// local copies plain files only; a symlink in the store fails the LFS copy.
+	if err := os.Symlink("/nowhere", filepath.Join(lfs, "link")); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(t.TempDir(), "proj")
+	code, stdout, stderr := rt.run(t, restoreRepo, "--to", to)
+	if code != ExitFailed || !strings.Contains(stdout, "Checked out trunk.") ||
+		!strings.Contains(stderr, "the history is restored, but") || !strings.Contains(stderr, "LFS") {
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if head := rt.head(t, to); head != "trunk" {
+		t.Errorf("HEAD = %s", head)
 	}
 }
 
