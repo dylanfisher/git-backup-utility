@@ -74,10 +74,27 @@ not TOML or YAML.
   `"at": "03:00"` in local time. Every scheduler can express that. Both have those defaults;
   `at` is two-digit 24-hour `HH:MM`, weekly runs on Sunday, and an optional `"scheduler"`
   (`launchd`, `systemd` or `cron`) overrides the one picked by OS ([0012](0012-schedules.md)).
-- Run state (the last run, each repo's result per destination, repos gone upstream, and the
+- Run state (the last run, each repo's result per destination, repos no longer listed, and the
   mapping from a repo's ID to its cache path and to the path each destination last used) is JSON
   under `$XDG_STATE_HOME/gbu/` (default `~/.local/state/gbu/`). gbu writes it and never asks the
   user to edit it.
+  - The file is `state.json` (`core.State`), next to the lock file. A run reads it after
+    taking the lock and writes it whole before letting the lock go, and after each rename move
+    ([0004](0004-run-and-mirror-cache.md)), through a temporary file that is synced and renamed
+    over it, `0600`, so a crash leaves the old state or the new one.
+    A dry run neither reads nor writes it.
+  - It holds the last run (times, outcome, each source's listing, and the listed repos the run
+    refused for a bad name or a clash), when the last run that didn't fail finished, and per
+    repo: its key (`id:<ID>`, or `path:<host>/<owner>/<name>.git` for a repo with no ID), its
+    cache folder relative to the cache root, the sources that last listed it, its last fetch
+    result, since when its sources no longer list it (`unlisted_since`), and per destination
+    that has held it, its place relative to the destination's root and its last update result.
+    A step a run skipped keeps its last result.
+    Places are relative, so moving the data folder starts new caches rather than moving them.
+  - A file that doesn't decode into that shape (bad JSON, an unknown key, a place that makes
+    no valid path) is discarded with a warning and the run goes on as on a first run: it costs
+    the rename mapping and the unlisted marks, never a backup. A file that can't be read at all
+    stops the run, since writing over it could hide why. Failing to write it fails the run.
 
 ## Alternatives considered
 
@@ -111,3 +128,6 @@ Adding a key means one entry in the table; the parser, the default file and the 
   weekly on Sunday, and the scheduler picked by OS ([0012](0012-schedules.md)).
 - 2026-12-05: step 4a. The `git` destination's `init` is a boolean, and a kind can check a
   rule across its keys.
+- 2026-12-05: step 2d. The state file's name, contents, atomic write, and what happens to one
+  that doesn't match or can't be read. Review: written after each rename move too, and
+  `unlisted_since` instead of a gone-upstream mark.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/dylanfisher/git-backup-utility/internal/config"
 	"github.com/dylanfisher/git-backup-utility/internal/core"
+	"github.com/dylanfisher/git-backup-utility/internal/lib/clock"
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
@@ -54,6 +55,8 @@ type Options struct {
 	Stderr io.Writer
 	// Version is gbu's version, which "gbu version" prints.
 	Version string
+	// Clock tells gbu status how old the last successful run is.
+	Clock clock.Clock
 	// Build makes the run's sources and destinations from the config.
 	Build Build
 	// Scheduler returns the adapter for a scheduler name, one of config.Schedulers, that keeps
@@ -82,6 +85,7 @@ func commands() []command {
 		{name: "init", summary: "write a commented default config file", run: runInit},
 		{name: "run", summary: "back up every repo the config lists, once", run: runRun},
 		{name: "schedule", summary: "install, remove or check the scheduled backup", run: runSchedule},
+		{name: "status", summary: "report the last run, what failed, and whether backups are current", run: runStatus},
 		{name: "version", summary: "print the gbu version", run: runVersion},
 	}
 }

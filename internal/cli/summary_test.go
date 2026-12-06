@@ -60,6 +60,44 @@ run failed: 3 repos, 1 ok, 2 failed, 1 destination update failed, 1 source faile
 	}
 }
 
+func TestSummaryOfRenamesAndUnlistedRepos(t *testing.T) {
+	t.Parallel()
+	s := core.Summary{
+		Started: t0, Finished: t0,
+		Sources: []core.SourceResult{{Name: "mine", Listed: 2}},
+		Repos: []core.RepoResult{
+			{
+				Repo: repo("new"), Status: core.StatusOK, MovedFrom: "github.com/me/old.git",
+				Destinations: []core.DestResult{
+					{Name: "disk", Status: core.StatusOK, MovedFrom: "github.com/me/old.git"},
+					{Name: "nas", Status: core.StatusOK, Left: "ssh://nas/me/old.git"},
+				},
+			},
+			{
+				Repo: repo("b"), Status: core.StatusFailed, Err: errors.New("renamed upstream from github.com/me/a.git, but its cache folder can't move there"),
+				Destinations: []core.DestResult{{Name: "disk", Status: core.StatusSkipped}, {Name: "nas", Status: core.StatusSkipped}},
+			},
+		},
+		Unlisted: []string{"github.com/me/gone.git"},
+		StateErr: errors.New("save the run state: disk full"),
+	}
+
+	want := `gbu run started 2026-12-05T09:00:00Z
+source mine: 2 repos
+github.com/me/new.git: ok, 0 refs changed
+  renamed upstream from github.com/me/old.git; moved the cache
+  destination disk: moved from github.com/me/old.git
+  destination nas: the old copy stays at ssh://nas/me/old.git
+github.com/me/b.git: failed: renamed upstream from github.com/me/a.git, but its cache folder can't move there
+no longer listed by its sources, backup kept: github.com/me/gone.git
+state: save the run state: disk full
+run failed: 2 repos, 1 ok, 1 failed, 0 refs archived, in 0s
+`
+	if got := summary(s); got != want {
+		t.Errorf("summary =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestSummaryOfACanceledRun(t *testing.T) {
 	t.Parallel()
 	s := core.Summary{

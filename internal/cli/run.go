@@ -19,6 +19,9 @@ import (
 // LockFile is the name of the run's lock file in the state folder (record 0004).
 const LockFile = "run.lock"
 
+// StateFile is the name of the run state's file in the state folder (record 0006).
+const StateFile = "state.json"
+
 // gitTimeout is the deadline for each git command. It is long enough for a first clone of a
 // large repo over a slow link, and stops a hung fetch from blocking every scheduled run after
 // it (record 0009).
@@ -86,7 +89,7 @@ func runRun(ctx context.Context, o Options, args []string) int {
 }
 
 // runOptions returns the run's options that come from gbu's folders: the cache under the data
-// folder and the lock file in the state folder.
+// folder, and the lock file and the run state in the state folder.
 func runOptions(env config.Env, dryRun bool) (core.RunOptions, error) {
 	state, err := config.StateDir(env)
 	if err != nil {
@@ -99,6 +102,7 @@ func runOptions(env config.Env, dryRun bool) (core.RunOptions, error) {
 	return core.RunOptions{
 		CacheRoot: filepath.Join(data, "mirrors"),
 		LockPath:  filepath.Join(state, LockFile),
+		StatePath: filepath.Join(state, StateFile),
 		Clock:     clock.Real{},
 		DryRun:    dryRun,
 	}, nil

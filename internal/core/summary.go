@@ -43,11 +43,18 @@ type Summary struct {
 	// an earlier entry, by a different clone URL or a path that differs only in letter case, gets
 	// a failed entry of its own and is not backed up.
 	Repos []RepoResult
+	// Unlisted names the repos the state flags as no longer listed by their sources after this
+	// run, by Repo.Label of their cache folder, sorted. Their backups are kept (record 0004).
+	// Empty in a dry run, which reads no state.
+	Unlisted []string
+	// StateErr is the error saving the run state, which fails the run: the next run would
+	// miss this one's renames and results.
+	StateErr error
 }
 
 // Failed reports whether the run was canceled or any source, repo or destination failed.
 func (s Summary) Failed() bool {
-	if s.Canceled {
+	if s.Canceled || s.StateErr != nil {
 		return true
 	}
 	for _, src := range s.Sources {
@@ -75,7 +82,7 @@ type SourceResult struct {
 	// Listed is how many repos the source returned, duplicates included.
 	Listed int
 	// Err is the listing's error. The run still backs up any repos returned with it, and treats
-	// none of the source's repos as gone (record 0004).
+	// none of the source's repos as unlisted (record 0004).
 	Err error
 }
 
@@ -100,6 +107,9 @@ type RepoResult struct {
 	Archived []ArchivedRef
 	// Changed is how many branches and tags the run created, moved or deleted in the cache.
 	Changed int
+	// MovedFrom is the repo's old cache folder, relative to the cache root, when the run moved
+	// it there because the repo was renamed upstream; empty otherwise.
+	MovedFrom string
 	// Destinations has one entry per destination, in the order the run was given them.
 	Destinations []DestResult
 }
@@ -121,4 +131,13 @@ type DestResult struct {
 	Name   string
 	Status Status
 	Err    error
+	// MovedFrom is the copy's old place under the destination's root when the run moved it
+	// because the repo was renamed upstream (Renamer); empty otherwise.
+	MovedFrom string
+	// Left describes an old copy the rename left in place, as the destination names it, or
+	// the old place for a destination that isn't a Renamer; empty otherwise.
+	Left string
+	// renameFailed marks a failed Status that came from Rename: the copy is still at its old
+	// place, and Update never ran.
+	renameFailed bool
 }

@@ -9,9 +9,10 @@ import (
 )
 
 // summary returns a run's summary as plain text for stdout, which reads the same in a terminal
-// and in a scheduler's log: a line per source, a line per repo with what it archived and any
-// destination that failed, and a last line with the totals that starts with the outcome. It
-// never prints a clone URL, which may hold a password; a repo is named by its folder.
+// and in a scheduler's log: a line per source, a line per repo with what it archived, moved
+// and any destination that failed, a line per repo its sources no longer list, and a last line with the
+// totals that starts with the outcome. It never prints a clone URL, which may hold a
+// password; a repo is named by its folder.
 func summary(s core.Summary) string {
 	var b strings.Builder
 	what := "run"
@@ -31,13 +32,19 @@ func summary(s core.Summary) string {
 		t.add(r)
 		writeRepo(&b, r)
 	}
+	for _, u := range s.Unlisted {
+		fmt.Fprintf(&b, "no longer listed by its sources, backup kept: %s\n", u)
+	}
+	if s.StateErr != nil {
+		fmt.Fprintf(&b, "state: %s\n", indent(s.StateErr))
+	}
 	b.WriteString(t.line(s))
 	return b.String()
 }
 
 // writeRepo writes one repo's lines.
 func writeRepo(b *strings.Builder, r core.RepoResult) {
-	name := repoName(r.Repo)
+	name := r.Repo.Label()
 	switch r.Status {
 	case core.StatusPlanned:
 		dests := make([]string, len(r.Destinations))
@@ -58,6 +65,18 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 	for _, a := range r.Archived {
 		fmt.Fprintf(b, "  archived %s at %s as %s\n", a.Ref, a.Object, a.Archive)
 	}
+	if r.MovedFrom != "" {
+		fmt.Fprintf(b, "  renamed upstream from %s; moved the cache\n", r.MovedFrom)
+	}
+	// Moves happen before the fetch, so they are reported even for a repo that failed.
+	for _, d := range r.Destinations {
+		switch {
+		case d.MovedFrom != "":
+			fmt.Fprintf(b, "  destination %s: moved from %s\n", d.Name, d.MovedFrom)
+		case d.Left != "":
+			fmt.Fprintf(b, "  destination %s: the old copy stays at %s\n", d.Name, d.Left)
+		}
+	}
 	for _, d := range r.Destinations {
 		switch {
 		case d.Status == core.StatusFailed:
@@ -69,15 +88,6 @@ func writeRepo(b *strings.Builder, r core.RepoResult) {
 			fmt.Fprintf(b, "  destination %s: skipped, the run was canceled first\n", d.Name)
 		}
 	}
-}
-
-// repoName names a repo by its folder in the cache and at each destination,
-// <host>/<owner>/<name>.git. A repo whose fields can't make a folder is named by them, quoted.
-func repoName(r core.Repo) string {
-	if p, err := r.Path(); err == nil {
-		return p
-	}
-	return fmt.Sprintf("%q", r.Host+"/"+r.Owner+"/"+r.Name)
 }
 
 // totals counts a run's outcomes for the summary's last line.
@@ -105,16 +115,28 @@ func (t *totals) add(r core.RepoResult) {
 	}
 }
 
+// The outcomes of a run, as the summary's last line and gbu status name them.
+const (
+	outcomeOK       = "ok"
+	outcomeFailed   = "failed"
+	outcomeCanceled = "canceled"
+)
+
+// runOutcome returns a run's outcome. A canceled run also failed; canceled is the more specific.
+func runOutcome(canceled, failed bool) string {
+	switch {
+	case canceled:
+		return outcomeCanceled
+	case failed:
+		return outcomeFailed
+	}
+	return outcomeOK
+}
+
 // line returns the summary's last line. It starts with the outcome, so a reader or a grep of
 // a log finds it first: "ok", "failed" or "canceled".
 func (t totals) line(s core.Summary) string {
-	outcome := "ok"
-	switch {
-	case s.Canceled:
-		outcome = "canceled"
-	case s.Failed():
-		outcome = "failed"
-	}
+	outcome := runOutcome(s.Canceled, s.Failed())
 	took := s.Finished.Sub(s.Started).Round(100 * time.Millisecond)
 	if s.DryRun {
 		return fmt.Sprintf("dry run %s: %d of %d %s would be backed up; nothing was written\n",
@@ -157,8 +179,11 @@ func plural(n int, noun string) string {
 
 // indent returns err's message with every line after the first indented, so git's multi-line
 // stderr stays under the line it belongs to.
-func indent(err error) string {
-	lines := strings.Split(strings.TrimSpace(err.Error()), "\n")
+func indent(err error) string { return indentText(err.Error()) }
+
+// indentText returns s with every line after the first indented, as indent does for an error.
+func indentText(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
 	for i := 1; i < len(lines); i++ {
 		if lines[i] != "" { // an empty line stays empty, with no trailing spaces in a log
 			lines[i] = "    " + lines[i]
