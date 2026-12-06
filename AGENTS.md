@@ -23,6 +23,7 @@ Instructions for AI coding agents working in this repo. Humans: see [README.md](
 | Run tests | `./scripts/test` |
 | Run the tests for what you changed | `./scripts/test --changed` |
 | Bump the version | `./scripts/version <major\|minor\|patch>` |
+| Build release binaries into `dist/` | `./scripts/release` |
 | Gate without the tests: seconds | `./scripts/check --static` |
 | **Full gate** | `./scripts/check` |
 
