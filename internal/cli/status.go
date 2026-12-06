@@ -47,6 +47,8 @@ func runStatus(_ context.Context, o Options, args []string) int {
 	case errors.Is(err, core.ErrStateMismatch):
 		return write(o.Stderr, o.Stdout, fmt.Sprintf("status failed: %s; the next run starts over and keeps the backups\n",
 			indent(err)), ExitFailed)
+	case errors.Is(err, core.ErrStateNewer):
+		return write(o.Stderr, o.Stdout, fmt.Sprintf("status failed: %s\n", indent(err)), ExitFailed)
 	case err != nil:
 		return fail(o.Stderr, fmt.Errorf("read the run state: %w", err))
 	}

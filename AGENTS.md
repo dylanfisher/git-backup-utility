@@ -53,7 +53,7 @@ Non-negotiable, regardless of stack. Rationale: [docs/principles.md](docs/princi
 - **`tools/` is dev-only.** Add a dev tool with `go get -tool -modfile=tools/go.mod`; never in the main `go.mod`.
 - **Commit locally; never push.** The owner pushes.
 - **Every commit bumps the version**, in that same commit — never a separate bump commit. [docs/writing.md](docs/writing.md#versioning) says by how much, and who bumps when subagents build.
-- **Pre-release:** breaking changes are fine. gbu's own config and state have one shape — no version fields, migrations, or compatibility shims; state that doesn't match is discarded. Backups are never discarded. Delete this line at the first production release.
+- **Pre-release:** breaking changes are fine. gbu's own config and state have one shape — no migrations or compatibility shims; state that doesn't match is discarded ([0022](docs/decisions/0022-stored-shapes.md)). Backups are never discarded. Delete this line at the first production release.
 - Never write, print, or `op read` a plaintext secret. `.env.example` holds `op://` references; they resolve via `op run` at runtime.
 
 ## Definition of done

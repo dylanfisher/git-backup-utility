@@ -244,7 +244,7 @@ Carried from phase 1's reviews, for the briefs of the steps that touch them:
       recipes: NAS over SMB, Backblaze B2, Gitea, a GitHub Actions workflow, a read-only token, a
       dead-man's-switch ping, and installing the unsigned macOS binary past Gatekeeper.
       Verify: a check step fails when the generated reference is out of date.
-- [ ] **6c ∥ Stored shapes after 1.0.** The Pre-release boundary lets gbu discard state that
+- [x] **6c ∥ Stored shapes after 1.0.** `d036840` The Pre-release boundary lets gbu discard state that
       doesn't match; a released gbu can't. Decide and record how the config, the state file, the
       S3 layout and the `refs/gbu/` namespaces change after `1.0.0` (a version field in the
       state, at least), and build what that record needs. Records: a new one, numbered by the
@@ -349,3 +349,8 @@ One line per entry, dated, newest last.
   indexes' sorted ID tables (about 20 MB per million objects), caps `.idx` at 512 MiB and
   `packed-refs` at 64 MiB, reports one unreadable pack or index as a problem and goes on, and a
   cancel mid-repo is reported as canceled. Record 0021.
+- 2026-12-05: 6c merged after the orchestrator's read of the diff (record 0022): state.json has a
+  `version` (a file without one reads as 1), a newer one is refused without writing, the state's
+  shape is pinned in testdata, and config and state fixtures from 0.1.27 must keep loading. The
+  config stays unversioned and additive within a major; layouts and `refs/gbu/` names are frozen
+  within a major, and an older gbu deletes only names it writes.

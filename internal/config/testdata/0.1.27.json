@@ -1,0 +1,35 @@
+// A config for gbu 0.1.27 that sets every key and uses every kind. Later releases must load it
+// unchanged (record 0022).
+{
+  "at": "03:00",
+  "concurrency": 4,
+  "credentials": [
+    {"kind": "command", "name": "github-cli", "command": "gh auth token"},
+    {"kind": "env", "name": "github", "variable": "GITHUB_TOKEN"},
+    {"kind": "file", "name": "github-file", "path": "~/.config/gbu/github-token"},
+    {"kind": "keychain", "name": "github-keychain"},
+  ],
+  "destinations": [
+    {"kind": "git", "name": "nas", "url": "ssh://nas/volume1/backups/{host}/{owner}/{name}.git", "init": true},
+    {"kind": "git", "name": "gitea", "url": "https://gitea.example.com/{owner}/{name}.git", "credential": "github-file", "username": "me"},
+    {"kind": "local", "name": "backup-disk", "path": "~/Backups/git"},
+    {
+      "kind": "s3", "name": "s3-backup", "bucket": "my-git-backups", "prefix": "backups/git",
+      "region": "us-east-1", "endpoint": "https://s3.us-west-004.backblazeb2.com", "path_style": true,
+      "access_key_id": "github", "secret_access_key": "github-keychain",
+    },
+  ],
+  "on_failure": "curl -fsS -m 10 --retry 3 -d \"$GBU_SUMMARY\" https://ntfy.sh/your-topic",
+  "on_success": "curl -fsS -m 10 --retry 3 https://hc-ping.com/your-check-uuid",
+  "schedule": "daily",
+  "scheduler": "cron",
+  "sources": [
+    {
+      "kind": "github", "name": "my-github", "credential": "github",
+      "affiliations": ["owner", "collaborator", "organization_member"], "owners": ["you"],
+      "include": ["you/*"], "exclude": ["*/dotfiles"],
+      "forks": false, "archived": false, "private": false, "wikis": false,
+    },
+    {"kind": "list", "name": "my-repos", "repos": ["https://github.com/you/project.git", "~/code/notes"]},
+  ],
+}

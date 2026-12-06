@@ -1,0 +1,76 @@
+{
+  "last_run": {
+    "started": "2026-12-05T03:00:00Z",
+    "finished": "2026-12-05T03:01:10Z",
+    "failed": true,
+    "canceled": false,
+    "sources": [
+      {
+        "name": "my-github",
+        "listed": 2
+      },
+      {
+        "name": "my-repos",
+        "listed": 1,
+        "error": "list: example error"
+      }
+    ],
+    "refused": [
+      {
+        "repo": "github.com/octo/..",
+        "error": "name makes no valid path"
+      }
+    ]
+  },
+  "last_success": "2026-12-04T03:01:00Z",
+  "repos": {
+    "id:github.com/1": {
+      "id": "github.com/1",
+      "host": "github.com",
+      "owner": "octo",
+      "name": "hello",
+      "sources": [
+        "my-github"
+      ],
+      "result": {
+        "status": "ok",
+        "at": "2026-12-05T03:01:10Z"
+      },
+      "destinations": {
+        "nas": {
+          "host": "github.com",
+          "owner": "octo",
+          "name": "hello-old",
+          "result": {
+            "status": "failed",
+            "error": "push: example error",
+            "at": "2026-12-05T03:01:10Z"
+          }
+        },
+        "s3": {
+          "host": "github.com",
+          "owner": "octo",
+          "name": "hello",
+          "result": {
+            "status": "ok",
+            "at": "2026-12-05T03:01:10Z"
+          }
+        }
+      }
+    },
+    "path:example.com/me/notes.git": {
+      "host": "example.com",
+      "owner": "me",
+      "name": "notes",
+      "sources": [
+        "my-repos"
+      ],
+      "result": {
+        "status": "absent",
+        "error": "fetch: example error",
+        "at": "2026-12-05T03:01:10Z"
+      },
+      "unlisted_since": "2026-12-01T03:00:00Z"
+    }
+  }
+}
