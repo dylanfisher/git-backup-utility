@@ -23,7 +23,8 @@ type Restorer interface {
 	// Restore copies the copy of repo kept here into the new, empty bare repo at gitDir: its
 	// objects, every ref but staging, and its LFS objects. It returns the ref the copy's HEAD
 	// names, such as "refs/heads/main", or "" when it names none. A repo with no copy here is
-	// an error wrapping fs.ErrNotExist. When only the LFS objects failed, the error wraps
+	// an error wrapping fs.ErrNotExist, when the destination can tell a missing copy from one
+	// it can't read. When only the LFS objects failed, the error wraps
 	// ErrLFSNotRestored and the refs and objects are in place.
 	Restore(ctx context.Context, repo Repo, gitDir string) (head string, err error)
 	// Refs returns the refs of the copy of repo kept here, staging left out, as ref name to
@@ -112,8 +113,9 @@ func Restore(ctx context.Context, opts RestoreOptions) (Restored, error) {
 
 // fill makes the repo at gitDir and copies the backup into it, returning the copy's HEAD.
 func fill(ctx context.Context, opts RestoreOptions, gitDir string) (string, error) {
-	// A bare repo with core.bare off is what git clone makes inside a work tree.
-	err := opts.Git.Init(ctx, gitDir, git.InitOptions{RefFormat: "files", Config: []git.Setting{{Key: "core.bare", Value: "false"}}})
+	// A bare repo with core.bare off is what git clone makes inside a work tree. The cache's
+	// ref format, so any git gbu supports can read it.
+	err := opts.Git.Init(ctx, gitDir, git.InitOptions{RefFormat: cacheInit.RefFormat, Config: []git.Setting{{Key: "core.bare", Value: "false"}}})
 	if err != nil {
 		return "", err
 	}
