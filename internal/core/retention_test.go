@@ -22,8 +22,9 @@ const days90 = 90 * 24 * time.Hour
 
 const oid1 = "1111111111111111111111111111111111111111"
 
-// Only archive refs whose name gbu writes and whose date is before the cutoff expire. Branches,
-// tags, a ref dated exactly at the cutoff or later, and a name that doesn't parse are kept;
+// Only archive refs whose name gbu writes and whose date is before the cutoff expire, whatever
+// kind of ref they kept: a branch, a tag, notes, a pull request's head. Live refs, a ref dated
+// exactly at the cutoff or later, and a name that doesn't parse are kept;
 // the last is reported so the run can warn about it.
 func TestExpiredArchives(t *testing.T) {
 	t.Parallel()
@@ -44,6 +45,9 @@ func TestExpiredArchives(t *testing.T) {
 		core.RefsArchive + "20261340T000000Z/refs/heads/bad":      oid1,
 		core.RefsArchive + "2026-01-01/refs/heads/bad":            oid1,
 		core.RefsArchive + "20260101T000000Z/refs/pull/1/head":    oid1,
+		core.RefsArchive + "20260101T000000Z/refs/notes/commits":  oid1,
+		core.RefsArchive + "20260101T000000Z/refs/gbu/archive/x":  oid1,
+		core.RefsArchive + "20260101T000000Z/heads/old":           oid1,
 		core.RefsArchive + "20260101T000000Z/refs/heads/":         oid1,
 		core.RefsArchive + "20260101T000000Z":                     oid1,
 	}
@@ -59,6 +63,8 @@ func TestExpiredArchives(t *testing.T) {
 	}
 	want := []string{
 		core.RefsArchive + "20260101T000000Z/refs/heads/old",
+		core.RefsArchive + "20260101T000000Z/refs/notes/commits",
+		core.RefsArchive + "20260101T000000Z/refs/pull/1/head",
 		core.RefsArchive + "20260101T000000Z-001/refs/tags/v0",
 		core.RefsArchive + "20260101T000000Z-1000/refs/heads/a/b",
 		core.RefsArchive + "20260906T085959Z/refs/heads/second",
@@ -71,8 +77,9 @@ func TestExpiredArchives(t *testing.T) {
 		core.RefsArchive + "20260101T000000Z",
 		core.RefsArchive + "20260101T000000Z-01/refs/heads/bad",
 		core.RefsArchive + "20260101T000000Z-x/refs/heads/bad",
+		core.RefsArchive + "20260101T000000Z/heads/old",
+		core.RefsArchive + "20260101T000000Z/refs/gbu/archive/x",
 		core.RefsArchive + "20260101T000000Z/refs/heads/",
-		core.RefsArchive + "20260101T000000Z/refs/pull/1/head",
 		core.RefsArchive + "20261340T000000Z/refs/heads/bad",
 	}
 	if !slices.Equal(unknown, wantUnknown) {

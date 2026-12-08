@@ -131,7 +131,7 @@ func (d *Destination) update(ctx context.Context, repo core.Repo, remote, cacheP
 		return fmt.Errorf("can't read the target; it must already exist, or set \"init\" to "+
 			"create it over ssh: %w", err)
 	}
-	plan, err := core.PlanTarget(ctx, g, d.clock, cachePath, target)
+	plan, err := core.PlanTarget(ctx, g, d.clock, cachePath, target, false)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,8 @@ func (d *Destination) verify(ctx context.Context, remote, cachePath string) erro
 	if err != nil {
 		return err
 	}
-	return core.CompareRefs(cache, target)
+	// A push never carries pull request refs (core.TargetRefspecs), so neither side's count.
+	return core.CompareRefs(core.WithoutPulls(cache), core.WithoutPulls(target))
 }
 
 // RemoveArchives deletes archives at repo's target for the archive retention (record 0004),

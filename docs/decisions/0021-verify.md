@@ -28,12 +28,13 @@ report, each line once. A repo the state records with no cache folder fails. Wit
 with a bad timezone (`badTimezone`); a repo that has one fails verify every time, at the cache
 and at each `local` copy. There is no opt-out for now.
 
-**Refs, every kind** (`core.CompareRefs`). Branches and tags must match the cache's exactly;
+**Refs, every kind** (`core.CompareRefs`). Every ref outside `refs/gbu/` (branches, tags,
+notes, the rest) must match the cache's exactly;
 every archive ref of the cache must be at the destination at the same object; archive refs only
 the destination holds pass, since a rebuilt cache lacks them and an update adds some at the
-destination alone. Staging and other refs are left out. At most 10 differences are named, then a
-count of the rest. Not compared: `HEAD` and so the default branch, and refs outside
-`refs/heads/`, `refs/tags/` and `refs/gbu/archive/`.
+destination alone. Staging is left out, and at a `git` target so is `refs/pull/*` on both
+sides, which a push never carries ([0005](0005-destination-kinds.md)). At most 10 differences
+are named, then a count of the rest. Not compared: `HEAD` and so the default branch.
 
 **`local`.** The same fsck as the cache, plus the ref comparison. A missing root or copy fails.
 
@@ -109,3 +110,9 @@ every index, a few percent of the repo's size. It keeps only the sorted ID table
 good indexes, 20 or 32 bytes per object, and looks each reachable object up by binary search:
 about 20 MB for a million objects, plus one index while it is read, at most 512 MiB. A destination that missed the
 last run fails verify until the next run updates it, which is the truth about that copy.
+
+## Amendments
+
+- 2026-12-07: review against ghorg. Verify compares every ref but staging, since a backup now
+  takes every ref ([0004](0004-run-and-mirror-cache.md)); a `git` target's `refs/pull/*` is
+  left out.

@@ -273,3 +273,82 @@ func TestRunBranchReplacedByDirectory(t *testing.T) {
 		t.Errorf("archived a/b = %q, want %s", got, one)
 	}
 }
+
+// Every ref of the remote is backed up, not only branches and tags: notes and any namespace
+// someone pushed. The remote's pull request refs and its own refs/gbu/ are left out.
+func TestRunBacksUpEveryRefNamespace(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	one := f.up.Commit("one")
+	for _, ref := range []string{
+		"refs/notes/commits", "refs/meta/config", "refs/pull/1/head", "refs/pull/1/merge",
+		core.RefsArchive + "20200101T000000Z/refs/heads/theirs", core.RefsIncoming + "heads/theirs",
+	} {
+		f.up.Git("update-ref", ref, one)
+	}
+
+	f.run()
+
+	want := map[string]string{"refs/heads/main": one, "refs/notes/commits": one, "refs/meta/config": one}
+	if got := f.kept(); !maps.Equal(got, want) {
+		t.Errorf("cache refs = %v, want %v", got, want)
+	}
+}
+
+// A ref outside the branches is archived by the same rules: a fast-forward keeps nothing, a
+// rewrite and a deletion keep the old commit.
+func TestRunArchivesOtherRefsLikeBranches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	one := f.up.Commit("one")
+	f.up.Git("update-ref", "refs/notes/commits", one)
+	f.up.Git("update-ref", "refs/meta/config", one)
+	f.run()
+
+	two := f.up.Commit("two")
+	f.up.Git("update-ref", "refs/notes/commits", two)
+	f.run()
+	if got := f.refs(core.RefsArchive); len(got) != 0 {
+		t.Fatalf("archive refs = %v, want none for fast-forwarded notes", got)
+	}
+
+	f.up.Git("update-ref", "refs/notes/commits", one)
+	f.up.Git("update-ref", "-d", "refs/meta/config")
+	f.run()
+
+	want := map[string]string{
+		"refs/heads/main": two, "refs/notes/commits": one,
+		stamp0 + "refs/notes/commits": two, stamp0 + "refs/meta/config": one,
+	}
+	if got := f.kept(); !maps.Equal(got, want) {
+		t.Errorf("cache refs = %v, want %v", got, want)
+	}
+}
+
+// A repo that asks for pull requests gets each one's head and never GitHub's trial merge. When
+// it stops asking, the heads it has stay as they are: they are no longer fetched, which is not
+// the same as deleted upstream.
+func TestRunBacksUpPullHeadsWhenAsked(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	one := f.up.Commit("one")
+	f.up.Git("update-ref", "refs/pull/1/head", one)
+	f.up.Git("update-ref", "refs/pull/1/merge", one)
+	repo := f.repo()
+	repo.Pulls = true
+
+	if s := f.runWith(f.options(coretest.NewSource("src", repo))); s.Failed() {
+		t.Fatalf("run failed: %+v", s.Repos)
+	}
+
+	want := map[string]string{"refs/heads/main": one, "refs/pull/1/head": one}
+	if got := f.kept(); !maps.Equal(got, want) {
+		t.Fatalf("cache refs = %v, want %v", got, want)
+	}
+
+	f.run()
+
+	if got := f.kept(); !maps.Equal(got, want) {
+		t.Errorf("cache refs after a run without pulls = %v, want %v unchanged", got, want)
+	}
+}

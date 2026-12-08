@@ -30,6 +30,11 @@ request is never redirected to plain http. Each request sends `Authorization: Be
   no `/` can never match and is a config error.
 - `forks`, `archived`, `private`, `wikis`: booleans, default `true`. `false` leaves that kind of
   repo out.
+- `pulls`: boolean, default `false`. `true` backs up each pull request's head,
+  `refs/pull/<n>/head`, open or closed, with the repo's other refs
+  ([0004](0004-run-and-mirror-cache.md), Which refs). It is off by default because a busy repo
+  has thousands of them, most already merged, and a `git` destination can't receive them
+  ([0005](0005-destination-kinds.md)). A wiki has no pull requests.
 
 The filters other than affiliation run in gbu, not as API parameters: `/user/repos` has no
 owner, glob, fork or archived filter, and one place for every filter keeps them consistent.
@@ -98,3 +103,4 @@ which the state step (2d) will read as gone upstream; its backup is kept either 
 - 2026-12-05: step 2c. Every listed repo names the source's credential for the run's git. A
   clone URL must be https, or http only when the API URL is: the token would otherwise cross
   the network unencrypted. The CLI's token getter resolves the named credential.
+- 2026-12-07: review against ghorg. Added `pulls`, which record 0004 named but no key set.

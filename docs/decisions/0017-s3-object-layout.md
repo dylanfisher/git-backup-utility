@@ -35,7 +35,7 @@ old objects, and how a rename stopped partway recovers.
   the middle of a write.
 - **Refs.** `packed-refs` is sorted by name with the `sorted` trait and no peeled lines. It
   holds every ref of the cache but the staging refs, plus the archive refs the bucket holds and
-  the cache lacks, plus an archive ref for each branch or tag of the bucket's that the update
+  the cache lacks, plus an archive ref for each other ref of the bucket's that the update
   moves or deletes without keeping the old commit, decided by `core.PlanTarget` as for the
   `git` kind. Its old commits stay reachable because the update never deletes an object. An
   archive ref the bucket holds at another commit fails the update before anything is written.
@@ -45,8 +45,7 @@ old objects, and how a rename stopped partway recovers.
   each at the object the run listed, and writes nothing otherwise. It deletes no object:
   what only those refs reached stays in its packs, which the cache's repack keeps, so prune
   never finds them deletable.
-  Other refs, such as `refs/pull/*`, follow the cache as a mirror: one the cache no longer has
-  is dropped from `packed-refs`. `HEAD` is the cache's `HEAD` file, copied as it is.
+  `HEAD` is the cache's `HEAD` file, copied as it is.
 - **Reading the bucket's `packed-refs`** is strict: each line is a comment, a 40- or 64-digit
   lowercase object ID and a ref under `refs/`, or a peeled `^<oid>` line after a ref. Anything
   else, or a ref listed twice, fails the update before anything is written, because what it
@@ -158,3 +157,6 @@ bucket and a B2 or MinIO one, as an owner check.
   `packed-refs`, after the update, and deletes no object.
 - 2026-12-05: merge with step 6c. Prune deletes only the names gbu writes itself, as
   [0022](0022-stored-shapes.md) asks of an older gbu.
+- 2026-12-07: review against ghorg. `packed-refs` gets an archive ref for any ref the update
+  moves or deletes, not only a branch or tag, since the cache now holds every ref
+  ([0004](0004-run-and-mirror-cache.md)).

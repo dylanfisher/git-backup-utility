@@ -38,7 +38,7 @@ func TestParseGitHubSourceSetKeys(t *testing.T) {
 	  "owners": ["me", "my-org"],
 	  "include": ["me/*", "my-org/tools-*"],
 	  "exclude": ["*/scratch"],
-	  "forks": false, "archived": false, "private": false, "wikis": false`)
+	  "forks": false, "archived": false, "private": false, "wikis": false, "pulls": true`)
 
 	cfg, err := parse("c.json", []byte(src), testHome)
 	if err != nil {
@@ -50,6 +50,7 @@ func TestParseGitHubSourceSetKeys(t *testing.T) {
 		Owners:       []string{"me", "my-org"},
 		Include:      []string{"me/*", "my-org/tools-*"},
 		Exclude:      []string{"*/scratch"},
+		Pulls:        true,
 	}
 	if got := cfg.Sources[0].Settings; !reflect.DeepEqual(got, want) {
 		t.Errorf("settings = %+v, want %+v", got, want)

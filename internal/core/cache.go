@@ -13,19 +13,24 @@ import (
 )
 
 const (
+	refsAll   = "refs/"
 	refsHeads = "refs/heads/"
 	refsTags  = "refs/tags/"
-	// Staging keeps branches and tags apart, so refs/heads/x and refs/tags/x can both exist.
-	stagedHeads = RefsIncoming + "heads/"
-	stagedTags  = RefsIncoming + "tags/"
 )
 
-// stagingRefspecs fetch the remote's branches and tags into staging, never into the live refs
-// (record 0004). The + lets a rewritten ref replace its staged copy; the live copy is archived
-// later, in the ref transaction.
-var stagingRefspecs = []string{
-	"+" + refsHeads + "*:" + stagedHeads + "*",
-	"+" + refsTags + "*:" + stagedTags + "*",
+// stagingRefspecs fetch every ref of the remote into staging, never into the live refs (record
+// 0004): refs/<x> lands at refs/gbu/incoming/<x>, so notes and any other namespace come with
+// the branches and tags. The + lets a rewritten ref replace its staged copy; the live copy is
+// archived later, in the ref transaction. The remote's own refs/gbu/ is left out, since those
+// names are gbu's here. Pull request refs are left out unless pulls is set, and then only
+// each one's head: the merge ref is GitHub's own trial merge, which it rewrites whenever the
+// base branch moves.
+func stagingRefspecs(pulls bool) []string {
+	specs := []string{"+" + refsAll + "*:" + RefsIncoming + "*", "^" + refsGBU + "*"}
+	if pulls {
+		return append(specs, "^"+RefsPull+"*/merge")
+	}
+	return append(specs, "^"+RefsPull+"*")
 }
 
 // cacheInit creates a cache repo as record 0004 asks: no automatic gc or maintenance, every
@@ -64,7 +69,7 @@ type cache struct {
 type applied struct {
 	archived []ArchivedRef
 	changed  int
-	// live is the branches and tags after the transaction.
+	// live is the remote's refs, branches and tags among them, after the transaction.
 	live map[string]string
 }
 
@@ -81,7 +86,7 @@ func (c *cache) update(ctx context.Context, repo Repo, gitDir string) (Repo, app
 	if err != nil {
 		return repo, applied{}, err
 	}
-	a, err := c.apply(ctx, gitDir)
+	a, err := c.apply(ctx, gitDir, repo.Pulls)
 	if err != nil {
 		return repo, a, err
 	}
@@ -139,8 +144,7 @@ func (c *cache) withAuth(ctx context.Context, repo Repo) (*cache, error) {
 }
 
 // stage reads the remote's default branch when repo doesn't name one or is optional, creates
-// the cache repo at gitDir if it is missing, and fetches the remote's branches and tags into
-// staging. The live refs are not touched. The remote is read before the cache repo is made,
+// the cache repo at gitDir if it is missing, and fetches the remote's refs into staging. The live refs are not touched. The remote is read before the cache repo is made,
 // so an optional repo whose remote has none (an error wrapping git.ErrNotFound) leaves no
 // empty cache repo behind.
 func (c *cache) stage(ctx context.Context, repo Repo, gitDir string) (Repo, error) {
@@ -164,18 +168,20 @@ func (c *cache) stage(ctx context.Context, repo Repo, gitDir string) (Repo, erro
 	if err := c.git.Init(ctx, gitDir, cacheInit); err != nil {
 		return repo, err
 	}
-	return repo, c.fetchStaged(ctx, gitDir, repo.CloneURL)
+	return repo, c.fetchStaged(ctx, gitDir, repo.CloneURL, repo.Pulls)
 }
 
-// fetchStaged empties staging and fetches remote's branches and tags into it.
-func (c *cache) fetchStaged(ctx context.Context, gitDir, remote string) error {
+// fetchStaged empties staging and fetches remote's refs into it, pull request heads among
+// them only with pulls.
+func (c *cache) fetchStaged(ctx context.Context, gitDir, remote string, pulls bool) error {
 	if err := c.clearStaging(ctx, gitDir); err != nil {
 		return err
 	}
-	return c.git.Fetch(ctx, gitDir, remote, stagingRefspecs, true)
+	return c.git.Fetch(ctx, gitDir, remote, stagingRefspecs(pulls), true)
 }
 
-// MirrorRefs makes the branches and tags of the bare repo at gitDir match those of remote the
+// MirrorRefs makes the refs of the bare repo at gitDir, all but those under refs/gbu/, match
+// those of remote, the pull request heads it holds included, the
 // way the cache follows its remote (record 0004): a staged fetch, then one ref transaction (two
 // when a new name clashes with a deleted one) that archives under refs/gbu/archive/, dated by
 // clk, every ref it deletes or moves without keeping the old object, unless an archive ref
@@ -185,10 +191,10 @@ func (c *cache) fetchStaged(ctx context.Context, gitDir, remote string) error {
 // cache never archived because the cache was lost and rebuilt in between.
 func MirrorRefs(ctx context.Context, g *git.Runner, clk clock.Clock, gitDir, remote string) error {
 	c := &cache{git: g, clock: clk, reuseArchives: true}
-	if err := c.fetchStaged(ctx, gitDir, remote); err != nil {
+	if err := c.fetchStaged(ctx, gitDir, remote, true); err != nil {
 		return err
 	}
-	if _, err := c.apply(ctx, gitDir); err != nil {
+	if _, err := c.apply(ctx, gitDir, true); err != nil {
 		return err
 	}
 	return c.clearStaging(ctx, gitDir)

@@ -213,7 +213,7 @@ func (d *Destination) readRefs(ctx context.Context, c *s3.Client, prefix string,
 // refs it holds now. core.PlanTarget decides which of old's branches and tags need an archive
 // ref, as for any destination git can only push to.
 func (d *Destination) plan(ctx context.Context, cachePath string, old map[string]string) (map[string]string, error) {
-	p, err := core.PlanTarget(ctx, d.opts.Git, d.opts.Clock, cachePath, old)
+	p, err := core.PlanTarget(ctx, d.opts.Git, d.opts.Clock, cachePath, old, true)
 	if err != nil {
 		return nil, err
 	}

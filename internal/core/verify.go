@@ -53,9 +53,9 @@ func CompareRefs(cache, dest map[string]string) error {
 	return errors.New("refs differ from the cache's:\n" + strings.Join(problems, "\n"))
 }
 
-// comparedRef reports whether CompareRefs checks ref: a branch, a tag or an archive ref.
+// comparedRef reports whether CompareRefs checks ref: every ref but staging.
 func comparedRef(ref string) bool {
-	return strings.HasPrefix(ref, refsHeads) || strings.HasPrefix(ref, refsTags) || strings.HasPrefix(ref, RefsArchive)
+	return !strings.HasPrefix(ref, RefsIncoming)
 }
 
 // VerifyOptions configures Verify. Every field is required unless its comment says otherwise.

@@ -218,3 +218,44 @@ func TestUpdatePushesToAScpStyleTarget(t *testing.T) {
 		t.Errorf("target refs = %v, want %v", got, want)
 	}
 }
+
+// A push carries notes and any other namespace, but never pull request refs: a host with pull
+// requests keeps refs/pull/ for itself and refuses the whole push. The target's own are left
+// alone too, and verify counts neither side's.
+func TestUpdatePushesOtherRefsAndLeavesPullRefsAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	d, target := f.pushed(t)
+	trunk := f.refs(t, f.cache, "")["refs/heads/trunk"]
+	f.update(t,
+		git.RefUpdate{Ref: "refs/notes/commits", New: trunk},
+		git.RefUpdate{Ref: "refs/pull/1/head", New: trunk},
+	)
+	if err := f.r.UpdateRefs(t.Context(), target, []git.RefUpdate{{Ref: "refs/pull/9/head", New: trunk}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+
+	want := f.wantRefs(t)
+	delete(want, "refs/pull/1/head")
+	want["refs/pull/9/head"] = trunk
+	if got := f.refs(t, target, ""); !maps.Equal(got, want) {
+		t.Errorf("target refs = %v, want %v", got, want)
+	}
+	if err := d.Verify(t.Context(), f.repo, f.cache); err != nil {
+		t.Errorf("Verify = %v, want nil", err)
+	}
+
+	// Notes deleted upstream are archived at the target and pruned, like a branch.
+	f.update(t, git.RefUpdate{Ref: "refs/notes/commits"})
+	if err := d.Update(t.Context(), f.repo, f.cache); err != nil {
+		t.Fatal(err)
+	}
+	got := f.refs(t, target, "")
+	if _, ok := got["refs/notes/commits"]; ok || got[stamp0+"refs/notes/commits"] != trunk {
+		t.Errorf("target refs = %v, want the notes pruned and kept under %s", got, stamp0)
+	}
+}

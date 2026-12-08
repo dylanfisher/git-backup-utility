@@ -26,6 +26,8 @@ type GitHubSource struct {
 	Private  bool
 	// Wikis backs up each kept repo's wiki as a repo of its own.
 	Wikis bool
+	// Pulls backs up each pull request's head commits, refs/pull/<n>/head.
+	Pulls bool
 }
 
 func (GitHubSource) isSourceSettings() {}
@@ -89,6 +91,14 @@ func init() {
 				doc: "Back up each repo's wiki as <name>.wiki. A wiki with no pages yet is " +
 					"skipped, not failed.",
 			},
+			{
+				name: "pulls",
+				typ:  boolean{},
+				def:  false,
+				doc: "Back up the commits of every pull request, open or closed, as " +
+					"refs/pull/<n>/head. A git destination doesn't receive them: hosts refuse " +
+					"pushes to refs/pull/.",
+			},
 		},
 		build: func(v values) SourceSettings {
 			return GitHubSource{
@@ -101,6 +111,7 @@ func init() {
 				Archived:     v.flag("archived"),
 				Private:      v.flag("private"),
 				Wikis:        v.flag("wikis"),
+				Pulls:        v.flag("pulls"),
 			}
 		},
 	})

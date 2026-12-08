@@ -27,8 +27,7 @@ that repo's fetch, so listing needs no network and one unreachable repo can't fa
 When the remote reports none (an empty repo, a detached `HEAD`), or names a branch the fetch
 didn't bring, the repo is still backed up, `HEAD` stays where it was, and destinations are told
 there is no default branch, so they leave theirs alone too: a `HEAD` naming a missing branch
-would leave every clone with nothing checked out. GitHub's `refs/pull/*` is left out unless the
-config asks for it.
+would leave every clone with nothing checked out.
 
 **Repacking.** Each fetch adds a pack, so the run repacks each cache repo every `repack_days`
 days (default 7, from 1 to 365), right after its fetch and before its destinations, so they
@@ -91,9 +90,23 @@ take the new pack in the same run.
 | `/Users/me/code/notes`, `/Users/me/code/notes/.git` | `local/Users%2Fme%2Fcode/notes.git` |
 | `file:///srv/git/a.git` | `local/srv%2Fgit/a.git` |
 
-**Staged fetch.** A fetch never writes the live refs. It fetches `refs/heads/*` and
-`refs/tags/*` with `--prune` into a staging namespace, `refs/gbu/incoming/heads/*` and
-`refs/gbu/incoming/tags/*`, kept apart so a branch and a tag may share a name. Staging is
+**Which refs.** A backup takes every ref the remote lists, not only branches and tags:
+`refs/notes/*` (git notes) and any namespace someone pushed, as `git clone --mirror` does. A
+backup that took only branches and tags would restore without them and say nothing. The live
+refs of a cache repo are every ref outside `refs/gbu/`. Two namespaces are left out:
+- The remote's own `refs/gbu/*`, as when the remote is itself a gbu copy: those names are gbu's
+  in the cache, and a remote must not write staging or archive refs here.
+- `refs/pull/*`, where GitHub keeps each pull request's commits, unless the repo asks for it
+  (`core.Repo.Pulls`, the `github` source's `pulls` key, [0011](0011-github-source.md)): a
+  busy repo has thousands, most of them already merged into a branch. With it on, only
+  `refs/pull/<n>/head` is taken. `refs/pull/<n>/merge` is GitHub's trial merge, which it
+  rewrites whenever the base branch moves, so every run would archive it again. A repo that
+  stops asking keeps the pull refs it has, untouched: they are no longer fetched, which is
+  not the same as deleted upstream.
+
+**Staged fetch.** A fetch never writes the live refs. It fetches `refs/*` with `--prune` into
+a staging namespace, `refs/<x>` to `refs/gbu/incoming/<x>`, with negative refspecs for the
+namespaces left out (git 2.29; the minimum is 2.32), so a branch and a tag may share a name. Staging is
 emptied before each fetch: the fetch is atomic, so a stale staged `refs/heads/a` would fail,
 on every run, the fetch of an upstream that replaced branch `a` with `a/b`. gbu then compares
 staging with the live refs and applies the difference in one `git update-ref --stdin`
@@ -120,9 +133,11 @@ would otherwise be lost.
   by name or as a file where git needs a directory. The suffix is three digits; past 999 in
   one second it grows to four (`-1000`), which stays unique but sorts before `-999`. That takes
   a thousand archiving runs of one repo within one second.
-- Only a branch's fast-forward (`merge-base --is-ancestor`) counts as keeping the old commit. A
-  moved tag is always archived: its old target may be a tag object, a tree or a blob, which no
-  ancestry check covers. A branch whose ancestry can't be checked counts as rewritten. An extra
+- Only a fast-forward (`merge-base --is-ancestor`) counts as keeping the old commit, of a
+  branch or of any other ref that isn't a tag: notes and pull request heads grow by
+  fast-forward too. A moved tag is always archived: its old target may be a tag object, a tree
+  or a blob, which no ancestry check covers. A ref whose ancestry can't be checked counts as
+  rewritten. An extra
   archive ref costs nothing; a missing one is the loss gbu exists to prevent. Archived refs are
   kept forever unless the config sets a retention (below). Destinations receive every ref
   except staging.
@@ -137,7 +152,7 @@ destination. It deletes backup history, so its rules lean toward keeping:
 - The date is the one in the ref's name, in UTC, never a commit or file date. Only a name
   exactly as gbu writes it is removed: `refs/gbu/archive/<YYYYMMDDTHHMMSSZ>[-NNN]/<ref>`, with
   a timestamp that reads back the same, a same-second suffix of three or more digits, and a
-  branch or tag (`refs/heads/…`, `refs/tags/…`) as `<ref>`. Any other name under
+  ref outside `refs/gbu/` (`refs/heads/…`, `refs/tags/…`, `refs/notes/…`) as `<ref>`. Any other name under
   `refs/gbu/archive/` stays, with a warning in the log naming how many and the first. Nothing
   outside `refs/gbu/archive/` is ever removed, so branches, tags and `refs/pull/*` are safe.
 - Every archive ref older than the cutoff goes, even the only one left of a deleted branch.
@@ -176,9 +191,9 @@ destination. It deletes backup history, so its rules lean toward keeping:
 at. Archive refs exist only where they were made, so a cache that was lost and rebuilt while
 upstream force-pushed, deleted a branch or moved a tag holds no archive of the old commit, and
 a destination that copied the cache's branches with a forced, pruning fetch would drop it. A
-destination that is a git repo (`local`) therefore updates its branches and tags the way the
+destination that is a git repo (`local`) therefore updates its refs outside `refs/gbu/` the way the
 cache does, with the same code (`core.MirrorRefs`): it empties its own staging, fetches the
-cache's branches and tags into it, and applies the difference in one transaction, or two for a
+cache's refs into it, pull request heads included, and applies the difference in one transaction, or two for a
 name that becomes a directory. A ref it deletes or moves without keeping the old object gets an
 archive ref at the destination, named as above, dated by the destination's clock, in a
 timestamp directory no archive ref at the destination uses yet. The cache's archive refs
@@ -186,7 +201,7 @@ arrive first, in a fetch that never prunes or rewrites, so an old object that an
 of the same original ref already holds is not archived again. Staging is emptied once more
 after the transaction, so a copy carries no `refs/gbu/incoming/` refs. A `git` destination,
 which gbu can only push to, reaches the same result from a listing of the target's refs: it
-pushes the archive refs first, then the branches and tags ([0005](0005-destination-kinds.md)).
+pushes the archive refs first, then the other refs ([0005](0005-destination-kinds.md)).
 The cache archives every
 deletion and rewrite even when an archive ref already holds the object, so its run summary
 reports each one.
@@ -354,3 +369,9 @@ stores each ref as a file.
   only names gbu writes, every expired one even the last of a branch; a failed removal in the
   cache holds back the destinations' removals; `--dry-run` reads each destination to list
   what would go; space is not reclaimed. The default stays keep-forever.
+- 2026-12-07: review against ghorg. A backup takes every ref of the remote, not only branches
+  and tags, so notes and other namespaces are no longer missed; the remote's `refs/gbu/*` and,
+  unless asked for, `refs/pull/*` are left out, and `refs/pull/<n>/merge` always. A
+  fast-forward of any ref but a tag archives nothing. Archive retention removes the archive
+  of any ref outside `refs/gbu/`. The record used to say `refs/pull/*` followed a config key
+  that didn't exist.

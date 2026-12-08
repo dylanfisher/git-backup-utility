@@ -110,6 +110,7 @@ func (gh githubHosts) build(cfg config.Config, g *git.Runner, creds *core.Creden
 				Archived:     set.Archived,
 				Private:      set.Private,
 				Wikis:        set.Wikis,
+				Pulls:        set.Pulls,
 			}))
 		case config.ListSource:
 			sources = append(sources, list.New(s.Name, set.Repos))

@@ -28,6 +28,6 @@ func (c *Cache) SetBeforeTransaction(f func()) { c.beforeTransaction = f }
 
 // Apply runs the ref transaction only, and returns the refs it archived.
 func (c *Cache) Apply(ctx context.Context, gitDir string) ([]ArchivedRef, error) {
-	a, err := c.apply(ctx, gitDir)
+	a, err := c.apply(ctx, gitDir, false)
 	return a.archived, err
 }

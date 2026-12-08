@@ -32,10 +32,15 @@ func TestCompareRefs(t *testing.T) {
 		want []string // substrings of the error; none means no error
 	}{
 		{"same", map[string]string{"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidB}, nil},
-		{"an extra archive ref and another ref are fine", map[string]string{
+		{"an extra archive ref and a staging ref are fine", map[string]string{
 			"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidB,
-			core.RefsArchive + "20261205T090000Z/refs/heads/x": oidA, "refs/pull/1/head": oidA,
+			core.RefsArchive + "20261205T090000Z/refs/heads/x": oidA, core.RefsIncoming + "heads/x": oidA,
 		}, nil},
+		{
+			"notes the cache lacks",
+			map[string]string{"refs/heads/main": oidA, "refs/tags/v1": oidB, archive: oidB, "refs/notes/commits": oidA},
+			[]string{"refs/notes/commits is here but not in the cache"},
+		},
 		{
 			"a moved branch",
 			map[string]string{"refs/heads/main": oidB, "refs/tags/v1": oidB, archive: oidB},

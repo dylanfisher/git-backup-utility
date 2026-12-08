@@ -57,11 +57,12 @@ type Options struct {
 	Include []string
 	Exclude []string
 	// Forks, Archived and Private keep repos with that flag. Wikis lists each kept repo's
-	// wiki too.
+	// wiki too. Pulls backs up each repo's pull request heads; a wiki has none.
 	Forks    bool
 	Archived bool
 	Private  bool
 	Wikis    bool
+	Pulls    bool
 }
 
 // Source lists the repos a GitHub token can see.
@@ -222,6 +223,7 @@ func (s *Source) repos(r apiRepo, apiScheme string) ([]core.Repo, error) {
 		Fork:          r.Fork,
 		Archived:      r.Archived,
 		Private:       r.Private,
+		Pulls:         s.opts.Pulls,
 		Auth:          core.Auth{Credential: s.opts.Credential, Username: tokenUser},
 	}
 	out := []core.Repo{repo}

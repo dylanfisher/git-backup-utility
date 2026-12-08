@@ -169,6 +169,7 @@ Back up the repos a GitHub token can see, with their wikis.
 | `archived` | true or false | `true` | Back up archived repos. |
 | `private` | true or false | `true` | Back up private repos. |
 | `wikis` | true or false | `true` | Back up each repo's wiki as &lt;name&gt;.wiki. A wiki with no pages yet is skipped, not failed. |
+| `pulls` | true or false | `false` | Back up the commits of every pull request, open or closed, as refs/pull/&lt;n&gt;/head. A git destination doesn't receive them: hosts refuse pushes to refs/pull/. |
 
 ```json
 {"kind": "github", "name": "my-github", "credential": "github"}

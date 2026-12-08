@@ -217,3 +217,20 @@ func TestListRefusesANextLinkToAnotherHost(t *testing.T) {
 		t.Errorf("the other host got %d requests, want none", n)
 	}
 }
+
+// With pulls on, each repo asks for its pull request heads. A wiki has no pull requests.
+func TestListMarksReposForPulls(t *testing.T) {
+	t.Parallel()
+	s := newSetup(t)
+	s.opts.Pulls = true
+	s.fake.queue(ok([]any{with(apiRepo(1, "me", "a"), "has_wiki", true)}, nil))
+
+	repos, err := github.New(s.opts).List(t.Context())
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+
+	if len(repos) != 2 || !repos[0].Pulls || repos[1].Pulls {
+		t.Errorf("List = %+v, want the repo with Pulls and its wiki without", repos)
+	}
+}

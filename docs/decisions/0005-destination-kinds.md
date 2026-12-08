@@ -41,8 +41,8 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     gbu compares the two lists first, because git moves a ref forward to a descendant commit
     even without `+`, and when the cache holds a different commit under a name the
     destination has, the update fails for that repo and changes nothing.
-  - The second fetch brings `refs/heads/*` and `refs/tags/*` into the copy's own staging
-    namespace, and a ref transaction then makes the copy's branches and tags match, archiving
+  - The second fetch brings every other ref of the cache outside `refs/gbu/` into the copy's
+    own staging namespace, and a ref transaction then makes the copy's refs match, archiving
     at the destination what it would otherwise drop ([0004](0004-run-and-mirror-cache.md),
     "Archiving at a destination"). A branch deleted upstream leaves `refs/heads/` while an
     archived copy stays. Archives go first so that an update stopped between the two never
@@ -79,9 +79,9 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   - An update lists the target's refs with `ls-remote`, and a missing target fails with a
     message that says it must exist or that `init` creates it. It then pushes in two steps,
     each push `--atomic`. The first adds, without `+` and without `--prune`, the cache's archive
-    refs the target lacks, and an archive ref at the target for each of its branches and tags
+    refs the target lacks, and an archive ref at the target for each of its other refs
     that the second push would delete or move without keeping the old object (only a
-    branch's fast-forward keeps it), unless an archive ref of that ref at the target or in
+    fast-forward of a ref that isn't a tag keeps it), unless an archive ref of that ref at the target or in
     the cache already holds the object. This is [0004](0004-run-and-mirror-cache.md)'s
     "Archiving at a destination" for a repo gbu can only push to; it decides with
     `core.PlanTarget`, the cache's rules, and names the directory with the destination's clock
@@ -91,7 +91,7 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
     refspec per ref, so they go in batches of 500, each its own atomic push, well under the
     argument limit however many refs a first update after a rebuild archives. A run stopped
     between batches leaves the archive refs it added, and the next update reuses them, since
-    they already hold those objects. The second push, `refs/heads/*` and `refs/tags/*` with
+    they already hold those objects. The second push, `refs/*` without `refs/gbu/*` and `refs/pull/*`, with
     `+` and `--prune`, runs only after every batch landed. A target whose refs already match
     gets no push.
     An archive ref the target holds at a different commit than the cache fails the update
@@ -126,10 +126,15 @@ mounted folder (SMB or NFS) or over SSH. Every destination is filled from the mi
   replaced, last, and only those whose objects the cache still holds
   ([0017](0017-s3-object-layout.md)).
 
-**Which refs.** Every kind carries branches, tags and `refs/gbu/archive/*`, and never the staging
-namespace `refs/gbu/incoming/*` ([0004](0004-run-and-mirror-cache.md)). `local` and `git` name
-those namespaces in explicit refspecs. `refs/pull/*`, when the config fetches it, goes to `local`
-and `s3`; hosts such as GitHub and Gitea refuse pushes to it, so the `git` kind leaves it out.
+**Which refs.** Every kind carries every ref of the cache (branches, tags, notes, any other
+namespace, and `refs/gbu/archive/*`), and never the staging namespace `refs/gbu/incoming/*`
+([0004](0004-run-and-mirror-cache.md)). `local` and `git` fetch and push `refs/*` with negative
+refspecs for `refs/gbu/*`, which goes by its own rules. `refs/pull/*`, when the source fetches
+it, goes to `local` and `s3`; hosts such as GitHub and Gitea refuse pushes to it, and one
+refused ref fails an atomic push, so the `git` kind leaves it out with a negative refspec: it
+neither pushes the cache's pull refs nor prunes or archives the target's own. A host that
+refuses another namespace the source has, as some do for their merge request refs, fails
+the push the same way, loudly; no such case is handled yet.
 `local` and `s3` also get the cache's `HEAD`. Archive refs are only ever added at a destination:
 one the cache no longer has stays, and one the cache holds at a different commit fails that
 repo's update rather than being overwritten. Only the archive retention deletes them
@@ -182,8 +187,9 @@ A destination failing affects only that destination; the others still run.
 - **Tarballs or bundles in S3** — rejected: each run re-uploads everything ([0004](0004-run-and-mirror-cache.md)).
 - **Client-side encryption** — not in v1. S3 server-side encryption is a bucket setting. This is
   an open question for the owner (plan, "Later").
-- **`git push --mirror` and `+refs/*:refs/*`** — rejected: both carry the staging refs, and
-  `--mirror` fails against hosts that refuse `refs/pull/*`.
+- **`git push --mirror`, and `+refs/*:refs/*` on its own** — rejected: both carry the staging
+  refs, and fail against hosts that refuse `refs/pull/*`. `+refs/*:refs/*` with negative
+  refspecs for those namespaces is what the `git` kind pushes.
 - **Copying the cache's ref files to S3 one by one** — rejected: an upload interrupted partway
   leaves refs from two runs side by side, and the layout would depend on git's ref storage.
 - **Creating a missing `local` root** — rejected: with a NAS share unmounted, the backup lands on
@@ -235,3 +241,6 @@ replaces pack files, which the next `s3` update uploads and then deletes the old
   ([0017](0017-s3-object-layout.md)).
 - 2026-12-05: step 5d. How each kind removes the archive refs the retention expires
   (`core.ArchivePruner`); an update still never removes one.
+- 2026-12-07: review against ghorg. Every kind carries every ref of the cache but staging, not
+  only branches and tags; the `git` kind pushes `refs/*` with negative refspecs for `refs/gbu/*`
+  and `refs/pull/*`.

@@ -14,23 +14,28 @@ import (
 // time when sorted as text.
 const stampFormat = "20060102T150405Z"
 
-// apply compares staging with the live branches and tags of the cache repo at gitDir and makes
-// the live refs match staging in one transaction (record 0004), or two when a new ref's name
+// apply compares staging with the live refs of the cache repo at gitDir, every ref outside
+// refs/gbu/, and makes the live refs match staging in one transaction (record 0004), or two when a new ref's name
 // clashes with a deleted one (see splitConflicts). A ref deleted upstream, or
 // moved to an object that doesn't contain its old one, is kept under refs/gbu/archive/ in the
 // same transaction, unless reuseArchives is set and an archive ref of that ref already holds
 // the old object. Every update and delete names the old object, and every create requires
 // the ref to be absent, so a ref changed by someone else meanwhile fails the transaction
-// instead of being lost.
+// instead of being lost. Without pulls the fetch staged no pull request refs, so the live ones,
+// which an earlier run with pulls on left, are not compared: they stay as they are instead of
+// reading as deleted upstream.
 //
 // apply must run only after a fetch into staging succeeded: staging after a failed fetch may
 // be missing refs, which would read as deleted upstream.
-func (c *cache) apply(ctx context.Context, gitDir string) (applied, error) {
-	all, err := c.git.ListRefs(ctx, gitDir, "refs/")
+func (c *cache) apply(ctx context.Context, gitDir string, pulls bool) (applied, error) {
+	all, err := c.git.ListRefs(ctx, gitDir, refsAll)
 	if err != nil {
 		return applied{}, err
 	}
 	live, staged, stamps, kept := splitRefs(all)
+	if !pulls {
+		WithoutPulls(live)
+	}
 
 	var updates, creates []git.RefUpdate
 	var lost []ArchivedRef
@@ -105,13 +110,14 @@ func splitConflicts(creates []git.RefUpdate, deleted []string) (now, later []git
 }
 
 // contains reports whether the object new still contains old, so moving ref from old to new
-// loses nothing. Only a branch's fast-forward counts. A moved tag is always archived: its old
-// target may be a tag object, a tree or a blob, which no ancestry check covers, and an extra
-// archive ref costs nothing while a missing one is the loss gbu exists to prevent. For the same
-// reason a branch whose ancestry can't be checked, because one side isn't a commit, counts as
-// rewritten.
+// loses nothing. Only a fast-forward counts, of a branch or of any other ref that isn't a tag,
+// such as refs/notes/commits or a pull request's head, which grow by fast-forward too. A moved
+// tag is always archived: its old target may be a tag object, a tree or a blob, which no
+// ancestry check covers, and an extra archive ref costs nothing while a missing one is the
+// loss gbu exists to prevent. For the same reason a ref whose ancestry can't be checked,
+// because one side isn't a commit, counts as rewritten.
 func (c *cache) contains(ctx context.Context, gitDir, ref, old, obj string) (bool, error) {
-	if !strings.HasPrefix(ref, refsHeads) {
+	if strings.HasPrefix(ref, refsTags) {
 		return false, nil
 	}
 	ok, err := c.git.IsAncestor(ctx, gitDir, old, obj)
@@ -124,19 +130,17 @@ func (c *cache) contains(ctx context.Context, gitDir, ref, old, obj string) (boo
 	return ok, nil
 }
 
-// splitRefs sorts a cache repo's refs into the live branches and tags, staging under the live
-// names it will take, the archive directories already in use, and the original ref and object
+// splitRefs sorts a cache repo's refs into the live refs (every ref outside refs/gbu/: branches,
+// tags, notes and the rest), staging under the live names it will take, the archive directories already in use, and the original ref and object
 // of each archive ref, with Archive left empty.
 func splitRefs(all map[string]string) (live, staged map[string]string, stamps map[string]bool, kept map[ArchivedRef]bool) {
 	live, staged, stamps, kept = map[string]string{}, map[string]string{}, map[string]bool{}, map[ArchivedRef]bool{}
 	for ref, obj := range all {
 		switch {
-		case strings.HasPrefix(ref, refsHeads), strings.HasPrefix(ref, refsTags):
+		case !strings.HasPrefix(ref, refsGBU):
 			live[ref] = obj
-		case strings.HasPrefix(ref, stagedHeads):
-			staged[refsHeads+strings.TrimPrefix(ref, stagedHeads)] = obj
-		case strings.HasPrefix(ref, stagedTags):
-			staged[refsTags+strings.TrimPrefix(ref, stagedTags)] = obj
+		case strings.HasPrefix(ref, RefsIncoming):
+			staged[refsAll+strings.TrimPrefix(ref, RefsIncoming)] = obj
 		case strings.HasPrefix(ref, RefsArchive):
 			stamp, orig, _ := strings.Cut(strings.TrimPrefix(ref, RefsArchive), "/")
 			stamps[stamp] = true
@@ -156,4 +160,10 @@ func freeStamp(stamp string, used map[string]bool) string {
 		free = fmt.Sprintf("%s-%03d", stamp, n)
 	}
 	return free
+}
+
+// WithoutPulls returns refs without the pull request refs, for a place that doesn't take them.
+func WithoutPulls(refs map[string]string) map[string]string {
+	maps.DeleteFunc(refs, func(ref, _ string) bool { return strings.HasPrefix(ref, RefsPull) })
+	return refs
 }

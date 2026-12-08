@@ -28,7 +28,7 @@ type ArchivePruner interface {
 // ExpiredArchives returns the archive refs among refs that are dated before cutoff, oldest
 // first, and, sorted, the names under refs/gbu/archive/ it can't date. A ref expires only when
 // its name is exactly what gbu writes, refs/gbu/archive/<YYYYMMDDTHHMMSSZ>[-NNN]/<ref> with a
-// branch or a tag as <ref>, since its date is all that says it may go. Any other name under
+// ref outside refs/gbu/ as <ref>, since its date is all that says it may go. Any other name under
 // refs/gbu/archive/ is kept, so the run can warn about it.
 func ExpiredArchives(refs map[string]string, cutoff time.Time) (expired []ArchivedRef, unknown []string) {
 	type dated struct {
@@ -64,7 +64,7 @@ func ExpiredArchives(refs map[string]string, cutoff time.Time) (expired []Archiv
 
 // archiveDate returns the original ref and the date of ref, an archive ref, when its name is
 // one gbu writes (record 0004): a UTC timestamp, then an optional same-second suffix of three
-// or more digits, then a branch or tag.
+// or more digits, then a ref outside refs/gbu/, as every ref gbu archives is.
 func archiveDate(ref string) (orig string, when time.Time, ok bool) {
 	dir, orig, ok := strings.Cut(strings.TrimPrefix(ref, RefsArchive), "/")
 	if !ok {
@@ -79,9 +79,7 @@ func archiveDate(ref string) (orig string, when time.Time, ok bool) {
 	if err != nil || when.Format(stampFormat) != stamp {
 		return "", time.Time{}, false
 	}
-	branch := strings.TrimPrefix(orig, refsHeads)
-	tag := strings.TrimPrefix(orig, refsTags)
-	if (branch == orig || branch == "") && (tag == orig || tag == "") {
+	if !strings.HasPrefix(orig, refsAll) || strings.HasSuffix(orig, "/") || strings.HasPrefix(orig, refsGBU) {
 		return "", time.Time{}, false
 	}
 	return orig, when, true

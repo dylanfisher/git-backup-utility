@@ -11,13 +11,12 @@ import (
 	"github.com/dylanfisher/git-backup-utility/internal/lib/git"
 )
 
-// TargetRefspecs push the cache's branches and tags over a target's (record 0005). With prune
-// they delete the target's branches and tags the cache lacks; PlanTarget says which of those
-// need an archive ref first.
-var TargetRefspecs = []string{
-	"+" + refsHeads + "*:" + refsHeads + "*",
-	"+" + refsTags + "*:" + refsTags + "*",
-}
+// TargetRefspecs push the cache's refs over a target's (record 0005), all but refs/gbu/, which
+// goes by its own rules, and the pull request refs: a host that has pull requests keeps
+// refs/pull/ for its own and refuses a push there, which would fail the whole push. With prune
+// they delete the target's refs the cache lacks, the same two namespaces left alone;
+// PlanTarget says which of those need an archive ref first.
+var TargetRefspecs = []string{"+" + refsAll + "*:" + refsAll + "*", "^" + refsGBU + "*", "^" + RefsPull + "*"}
 
 // TargetPlan is what a push must do so a target's refs match the cache's without dropping a
 // commit any of the target's refs pointed at.
@@ -25,25 +24,27 @@ type TargetPlan struct {
 	// NewArchives is set when the cache holds archive refs the target lacks.
 	NewArchives bool
 	// Archived lists the archive refs to create at the target, with Archive set, before its
-	// branches and tags change. Each keeps the old object of a branch or tag the push deletes
+	// other refs change. Each keeps the old object of a ref the push deletes
 	// or moves without keeping it, which no archive ref of the same ref at the target or in
 	// the cache holds. The object can be missing from the cache, when the cache was lost and
 	// rebuilt; the target has it.
 	Archived []ArchivedRef
-	// Mirror is set when the target's branches and tags differ from the cache's.
+	// Mirror is set when the target's refs outside refs/gbu/ differ from the cache's.
 	Mirror bool
 }
 
 // PlanTarget compares target, the refs of a destination that git can only push to, with those
 // of the cache repo at gitDir, and returns what the push must do (record 0004, "Archiving at a
-// destination"). It decides what to archive the way the cache does: only a branch's
-// fast-forward keeps its old commit. The archive refs it plans go in a timestamp directory,
+// destination"). With pulls the target takes the cache's pull request refs like any other;
+// without, as for a target TargetRefspecs are pushed to, they are left out on both sides. It
+// decides what to archive the way the cache does: only a fast-forward of a ref that isn't a
+// tag keeps its old commit. The archive refs it plans go in a timestamp directory,
 // dated by clk, that neither the target nor the cache uses. It fails when the target holds an
 // archive ref under a name the cache uses for a different object, since an archive ref never
 // changes.
-func PlanTarget(ctx context.Context, g *git.Runner, clk clock.Clock, gitDir string, target map[string]string) (TargetPlan, error) {
+func PlanTarget(ctx context.Context, g *git.Runner, clk clock.Clock, gitDir string, target map[string]string, pulls bool) (TargetPlan, error) {
 	var plan TargetPlan
-	all, err := g.ListRefs(ctx, gitDir, "refs/")
+	all, err := g.ListRefs(ctx, gitDir, refsAll)
 	if err != nil {
 		return plan, err
 	}
@@ -62,6 +63,10 @@ func PlanTarget(ctx context.Context, g *git.Runner, clk clock.Clock, gitDir stri
 	}
 	live, _, stamps, kept := splitRefs(all)
 	tLive, _, tStamps, tKept := splitRefs(target)
+	if !pulls {
+		WithoutPulls(live)
+		WithoutPulls(tLive)
+	}
 	plan.Mirror = !maps.Equal(live, tLive)
 
 	c := &cache{git: g}

@@ -33,6 +33,9 @@ type Repo struct {
 	// written a page in. When its remote has no repository there, the run reports it as
 	// StatusAbsent instead of failing it, and makes no cache repo for it.
 	Optional bool
+	// Pulls backs up each pull request's head, refs/pull/<n>/head, with the repo's other refs.
+	// Without it no ref under refs/pull/ is fetched.
+	Pulls bool
 	// Auth names the credential the run's git sends to the clone URL's scheme and host when it
 	// reads this repo. The zero value sends none.
 	Auth Auth
